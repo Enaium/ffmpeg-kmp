@@ -19,7 +19,7 @@ class AvUtilTest {
     @Test
     fun versions() {
         assertTrue(AvUtil.version > 0)
-        assertEquals("61.1.102", AvUtil.versionString)
+        assertEquals("61.19.100", AvUtil.versionString)
         assertTrue(AvUtil.versionInfo.isNotEmpty())
         assertTrue(AvUtil.configuration.isNotEmpty())
         assertTrue(AvUtil.license.isNotEmpty())

@@ -391,7 +391,10 @@ ffmpegTargets.forEach { target ->
                   fi
                   sed -i "s|${'$'}{src_posix}|${'$'}{src_win}|g" Makefile
                   [ -f ffbuild/config.mak ] && sed -i "s|${'$'}{src_posix}|${'$'}{src_win}|g" ffbuild/config.mak
-                  [ -L src ] && ln -sfn "${'$'}src_win" src
+                  if [ -L src ]; then
+                    rm -f src
+                    ln -s "${'$'}src_win" src
+                  fi
                 fi
                 make -j$makeJobs
                 """.trimIndent() + "\n",
