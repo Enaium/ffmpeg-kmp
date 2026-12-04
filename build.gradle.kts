@@ -79,7 +79,7 @@ val hasSigningKey = providers.gradleProperty("signing.keyId").isPresent ||
     providers.gradleProperty("signing.secretKeyRingFile").isPresent
 
 val kmpVersion = "1.0.1"
-val pinnedFfmpegVersion = "9.0.2"
+val pinnedFfmpegVersion = "9.1.0"
 val bindingVersion = "$kmpVersion-fixed.$pinnedFfmpegVersion"
 
 allprojects {

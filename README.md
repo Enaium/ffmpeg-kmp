@@ -1,20 +1,20 @@
 # ffmpeg-kmp
 
-Kotlin Multiplatform bindings for [FFmpeg](https://ffmpeg.org/) 9.0.2 on the
+Kotlin Multiplatform bindings for [FFmpeg](https://ffmpeg.org/) 9.1 on the
 JVM, Android, Kotlin/Native and Android Native.
 
-FFmpeg is included as a Git submodule pinned to the `n9.0.2` commit. It is
+FFmpeg is included as a Git submodule pinned to the `n9.1` commit. It is
 compiled from source for every target (static libraries, programs and docs
 disabled, portable C kernels) and driven through one stable C ABI
 ([`jni/include/ffmpeg_kmp.h`](jni/include/ffmpeg_kmp.h)). The same ABI backs the
 JNI bridge and the Kotlin/Native cinterop, so both platforms share handle
 management, error codes and data copying.
 
-Version scheme: **1.0.1-fixed.9.0.2** — `1.0.1` is the KMP module version and
-`9.0.2` is the pinned FFmpeg version.
+Version scheme: **1.0.1-fixed.9.1.0** — `1.0.1` is the KMP module version and
+`9.1.0` is the pinned FFmpeg version.
 
 > FFmpeg 9.0 removed `libpostproc` upstream, so no `libpostproc-kmp` artifact
-> exists. The seven libraries shipped by FFmpeg 9.0.2 are bound.
+> exists. The seven libraries shipped by FFmpeg 9.1 are bound.
 
 ## Artifacts
 
@@ -34,7 +34,7 @@ root-package type aliases. The shared JNI, Kotlin/Native and WebAssembly runtime
 lives in the internal `ffmpeg-kmp-bridge` artifact. Each `lib*-kmp` artifact
 contains its own binding API and depends on `ffmpeg-kmp-bridge` plus the
 libraries it builds on, so it stays independently addressable. The bridge is
-published as `cn.enaium.ffmpeg:ffmpeg-kmp-bridge:1.0.1-fixed.9.0.2` and is normally
+published as `cn.enaium.ffmpeg:ffmpeg-kmp-bridge:1.0.1-fixed.9.1.0` and is normally
 consumed transitively.
 
 ## Supported targets
@@ -144,16 +144,16 @@ Staging and publishing:
 `npm.publish.key` in `~/.gradle/gradle.properties` (or
 `-Pnpm.publish.key=<token>`); the packages are published from a local machine,
 not by the CI publish workflow. The packages use the same
-`1.0.1-fixed.9.0.2` version and are published with the `latest` tag.
+`1.0.1-fixed.9.1.0` version and are published with the `latest` tag.
 
 ## Using the library
 
 ```kotlin
 dependencies {
-    implementation("cn.enaium.ffmpeg:ffmpeg-kmp:1.0.1-fixed.9.0.2")
+    implementation("cn.enaium.ffmpeg:ffmpeg-kmp:1.0.1-fixed.9.1.0")
     // or only what you need:
-    implementation("cn.enaium.ffmpeg:libavcodec-kmp:1.0.1-fixed.9.0.2")
-    implementation("cn.enaium.ffmpeg:libavformat-kmp:1.0.1-fixed.9.0.2")
+    implementation("cn.enaium.ffmpeg:libavcodec-kmp:1.0.1-fixed.9.1.0")
+    implementation("cn.enaium.ffmpeg:libavformat-kmp:1.0.1-fixed.9.1.0")
 }
 ```
 

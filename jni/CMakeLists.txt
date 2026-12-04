@@ -73,6 +73,7 @@ if(APPLE)
     "-framework AVFoundation"
     "-framework CoreGraphics"
     "-framework ApplicationServices"
+    "-framework IOKit"
     "-framework Foundation"
   )
 elseif(WIN32)

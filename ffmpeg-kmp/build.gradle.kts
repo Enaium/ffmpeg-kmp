@@ -92,7 +92,7 @@ kotlin {
 // keep the embedded klib path; plain JavaScript consumers instantiate the same
 // runtime through initFFmpegKmp().
 //
-// The release scheme (for example 1.0.1-fixed.9.0.2) is already valid npm
+// The release scheme (for example 1.0.1-fixed.9.1.0) is already valid npm
 // semver: three core components followed by a prerelease identifier.
 val npmPackageVersion: String by lazy { rootProject.version.toString() }
 

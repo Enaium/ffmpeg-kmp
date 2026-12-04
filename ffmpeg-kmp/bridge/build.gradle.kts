@@ -813,6 +813,7 @@ val linkWebWasm = tasks.register<Exec>("linkFFmpegWasm") {
     description = "Links the Emscripten runtime and the standalone WebAssembly module."
     onlyIf { canBuildWebWasm }
     dependsOn(buildWebWasm)
+    configureEmscripten()
     val script = webOutputDir.resolve("link-web.sh")
     val jsOutput = webOutputDir.resolve("ffmpeg_kmp.js")
     val wasmOutput = webOutputDir.resolve("ffmpeg_kmp.wasm")
@@ -865,6 +866,7 @@ val linkWebWasmAsync = tasks.register<Exec>("linkFFmpegWasmAsync") {
     description = "Links the asynchronous Emscripten runtime used by the npm package."
     onlyIf { canBuildWebWasm }
     dependsOn(buildWebWasm)
+    configureEmscripten()
     val script = webAsyncOutputDir.resolve("link-web-async.sh")
     val jsOutput = webAsyncOutputDir.resolve("ffmpeg_kmp.js")
     val wasmOutput = webAsyncOutputDir.resolve("ffmpeg_kmp.wasm")
@@ -922,6 +924,7 @@ val webLibraryLinks = webLibraries.map { (library, section) ->
         description = "Links the $library-only asynchronous WebAssembly runtime."
         onlyIf { canBuildWebWasm }
         dependsOn(buildWebWasm)
+        configureEmscripten()
         doFirst {
             outputDir.mkdirs()
             writeWebExports(exportsFile, setOf(section))

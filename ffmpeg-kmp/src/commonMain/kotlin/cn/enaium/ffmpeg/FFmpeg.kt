@@ -14,11 +14,11 @@ import cn.enaium.ffmpeg.native.FFmpegNative
 
 /** Aggregate entry point for the ffmpeg-kmp bundle. */
 public object FFmpeg {
-    /** KMP module 1.0.1, pinned to FFmpeg 9.0.2. */
-    public const val BINDING_VERSION: String = "1.0.1-fixed.9.0.2"
+    /** KMP module 1.0.1, pinned to FFmpeg 9.1.0. */
+    public const val BINDING_VERSION: String = "1.0.1-fixed.9.1.0"
 
     /** FFmpeg version this binding was generated for. */
-    public const val FFMPEG_VERSION: String = "9.0.2"
+    public const val FFMPEG_VERSION: String = "9.1.0"
 
     /** `av_version_info()`, normally the git describe string. */
     public val versionInfo: String get() = FFmpegNative.versionInfo()
