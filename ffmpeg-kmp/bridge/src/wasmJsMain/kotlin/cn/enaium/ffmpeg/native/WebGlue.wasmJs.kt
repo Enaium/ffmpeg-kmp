@@ -76,6 +76,16 @@ internal actual object WebGlue {
 
     actual fun deleteFile(path: String): Boolean = deleteFileExternal(path)
     actual fun exists(path: String): Boolean = existsExternal(path)
+
+    actual fun registerAvio(
+        bufferSize: Int,
+        writeFlag: Boolean,
+        read: ((Int) -> String)?,
+        write: ((String) -> Int)?,
+        seek: ((Double, Int) -> Double)?,
+    ): Int = registerAvioExternal(bufferSize, writeFlag, read, write, seek)
+
+    actual fun unregisterAvio(avio: Int): Unit = unregisterAvioExternal(avio)
 }
 
 @JsFun(FFMPEG_WEB_GLUE_JS)
@@ -140,3 +150,15 @@ private external fun deleteFileExternal(path: String): Boolean
 
 @JsFun("(p) => globalThis.__ffmpegWeb.exists(p)")
 private external fun existsExternal(path: String): Boolean
+
+@JsFun("(b,w,r,wt,s) => globalThis.__ffmpegWeb.registerAvio(b,w,r,wt,s)")
+private external fun registerAvioExternal(
+    bufferSize: Int,
+    writeFlag: Boolean,
+    read: ((Int) -> String)?,
+    write: ((String) -> Int)?,
+    seek: ((Double, Int) -> Double)?,
+): Int
+
+@JsFun("(a) => { globalThis.__ffmpegWeb.unregisterAvio(a); }")
+private external fun unregisterAvioExternal(avio: Int)

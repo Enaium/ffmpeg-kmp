@@ -94,4 +94,22 @@ internal actual object WebGlue {
 
     actual fun exists(path: String): Boolean =
         js("(p) => globalThis.__ffmpegWeb.exists(p)")(path) as Boolean
+
+    actual fun registerAvio(
+        bufferSize: Int,
+        writeFlag: Boolean,
+        read: ((Int) -> String)?,
+        write: ((String) -> Int)?,
+        seek: ((Double, Int) -> Double)?,
+    ): Int = js("(b,w,r,wt,s) => globalThis.__ffmpegWeb.registerAvio(b,w,r,wt,s)")(
+        bufferSize,
+        writeFlag,
+        read,
+        write,
+        seek,
+    ) as Int
+
+    actual fun unregisterAvio(avio: Int) {
+        js("(a) => { globalThis.__ffmpegWeb.unregisterAvio(a); }")(avio)
+    }
 }

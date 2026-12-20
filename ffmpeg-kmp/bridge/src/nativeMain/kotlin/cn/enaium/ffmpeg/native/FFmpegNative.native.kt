@@ -15,6 +15,8 @@ import ffmpeg_kmp.*
 import kotlinx.cinterop.COpaque
 import kotlinx.cinterop.CPointed
 import kotlinx.cinterop.CPointer
+import kotlinx.cinterop.get
+import kotlinx.cinterop.set
 import kotlinx.cinterop.IntVar
 import kotlinx.cinterop.UByteVar
 import kotlinx.cinterop.addressOf
@@ -24,6 +26,7 @@ import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.nativeNullPtr
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.reinterpret
+import kotlinx.cinterop.staticCFunction
 import kotlinx.cinterop.toKString
 import kotlinx.cinterop.usePinned
 import kotlinx.cinterop.value
@@ -44,6 +47,55 @@ private inline fun <R> ByteArray.withPinnedBytes(block: (CPointer<UByteVar>?, In
             block(pinned.addressOf(0).reinterpret(), size)
         }
     }
+
+private class NativeAvioState(
+    val read: AvioReadHandler?,
+    val write: AvioWriteHandler?,
+    val seek: AvioSeekHandler?,
+)
+
+private val nativeAvioStates = mutableMapOf<Long, NativeAvioState>()
+private var nativeAvioNextId = 1L
+
+private fun Long.asCallbackPointer(): CPointer<out CPointed>? =
+    if (this == 0L) null else interpretCPointer<COpaque>(nativeNullPtr.plus(this))
+
+private fun CPointer<out CPointed>?.callbackId(): Long = this?.rawValue?.toLong() ?: 0L
+
+private fun nativeAvioRead(opaque: CPointer<out CPointed>?, buf: CPointer<UByteVar>?, size: Int): Int {
+    if (buf == null || size < 0) return fk_error_eio()
+    val handler = nativeAvioStates[opaque.callbackId()]?.read ?: return fk_error_eio()
+    val data = ByteArray(size)
+    val result = try {
+        handler.read(data)
+    } catch (_: Throwable) {
+        return fk_error_eio()
+    }
+    if (result <= 0) return result
+    val count = minOf(result, size)
+    for (i in 0 until count) buf[i] = data[i].toUByte()
+    return count
+}
+
+private fun nativeAvioWrite(opaque: CPointer<out CPointed>?, buf: CPointer<UByteVar>?, size: Int): Int {
+    if (buf == null || size < 0) return fk_error_eio()
+    val handler = nativeAvioStates[opaque.callbackId()]?.write ?: return fk_error_eio()
+    val data = ByteArray(size) { buf[it].toByte() }
+    return try {
+        handler.write(data)
+    } catch (_: Throwable) {
+        fk_error_eio()
+    }
+}
+
+private fun nativeAvioSeek(opaque: CPointer<out CPointed>?, offset: Long, whence: Int): Long {
+    val handler = nativeAvioStates[opaque.callbackId()]?.seek ?: return fk_error_eio().toLong()
+    return try {
+        handler.seek(offset, whence)
+    } catch (_: Throwable) {
+        fk_error_eio().toLong()
+    }
+}
 
 /** cinterop implementation of [FFmpegNative]. */
 public actual object FFmpegNative {
@@ -67,6 +119,7 @@ public actual object FFmpegNative {
 
     public actual fun errorEagain(): Int = fk_error_eagain()
     public actual fun errorEof(): Int = fk_error_eof()
+    public actual fun errorEio(): Int = fk_error_eio()
     public actual fun errorString(error: Int): String =
         fk_error_string(error)?.toKString().orEmpty()
 
@@ -157,6 +210,99 @@ public actual object FFmpegNative {
         data.withPinnedBytes { bytes, size ->
             fk_frame_write_plane(frame.asPointer(), plane, bytes, size)
         }
+
+    public actual fun bufferAlloc(size: Int): Long = fk_buffer_alloc(size).asHandle()
+    public actual fun bufferAllocZ(size: Int): Long = fk_buffer_allocz(size).asHandle()
+    public actual fun bufferRef(ref: Long): Long = fk_buffer_ref(ref.asPointer()).asHandle()
+    public actual fun bufferUnref(ref: Long): Unit = fk_buffer_unref(ref.asPointer())
+    public actual fun bufferIsWritable(ref: Long): Boolean =
+        fk_buffer_is_writable(ref.asPointer()) != 0
+
+    public actual fun bufferMakeWritable(ref: Long): Long =
+        fk_buffer_make_writable(ref.asPointer()).asHandle()
+
+    public actual fun bufferSize(ref: Long): Int = fk_buffer_get_size(ref.asPointer())
+    public actual fun bufferCopyData(ref: Long, out: ByteArray): Int =
+        out.withPinnedBytes { data, size -> fk_buffer_copy_data(ref.asPointer(), data, size) }
+
+    public actual fun bufferWriteData(ref: Long, data: ByteArray): Int =
+        data.withPinnedBytes { bytes, size -> fk_buffer_write_data(ref.asPointer(), bytes, size) }
+
+    public actual fun channelLayoutCreate(): Long = fk_channel_layout_create().asHandle()
+    public actual fun channelLayoutFree(layout: Long): Unit =
+        fk_channel_layout_free(layout.asPointer())
+
+    public actual fun channelLayoutDefault(layout: Long, channels: Int): Int =
+        fk_channel_layout_default(layout.asPointer(), channels)
+
+    public actual fun channelLayoutFromString(layout: Long, value: String): Int =
+        fk_channel_layout_from_string(layout.asPointer(), value)
+
+    public actual fun channelLayoutCopy(dst: Long, src: Long): Int =
+        fk_channel_layout_copy(dst.asPointer(), src.asPointer())
+
+    public actual fun channelLayoutClone(src: Long): Long =
+        fk_channel_layout_clone(src.asPointer()).asHandle()
+
+    public actual fun channelLayoutCompare(a: Long, b: Long): Int =
+        fk_channel_layout_compare(a.asPointer(), b.asPointer())
+
+    public actual fun channelLayoutChannels(layout: Long): Int =
+        fk_channel_layout_get_channels(layout.asPointer())
+
+    public actual fun channelLayoutIsValid(layout: Long): Boolean =
+        fk_channel_layout_is_valid(layout.asPointer()) != 0
+
+    public actual fun channelLayoutDescribe(layout: Long): String? =
+        fk_channel_layout_describe(layout.asPointer())?.toKString()
+
+    public actual fun channelLayoutChannelAt(layout: Long, index: Int): Int =
+        fk_channel_layout_channel_at(layout.asPointer(), index)
+
+    public actual fun channelLayoutIndexOf(layout: Long, channel: Int): Int =
+        fk_channel_layout_index_of_channel(layout.asPointer(), channel)
+
+    public actual fun imageBufferSize(format: Int, width: Int, height: Int, align: Int): Int =
+        fk_image_get_buffer_size(format, width, height, align)
+
+    public actual fun imageCheckSize(width: Int, height: Int): Int =
+        fk_image_check_size(width, height)
+
+    public actual fun imageLinesize(format: Int, width: Int, plane: Int): Int =
+        fk_image_get_linesize(format, width, plane)
+
+    public actual fun imageBitsPerPixel(format: Int): Int =
+        fk_image_get_bits_per_pixel(format)
+
+    public actual fun samplesBufferSize(channels: Int, nbSamples: Int, format: Int, align: Int): Int =
+        fk_samples_get_buffer_size(channels, nbSamples, format, align)
+
+    public actual fun sampleFmtIsPlanar(format: Int): Boolean =
+        fk_sample_fmt_is_planar(format) != 0
+
+    public actual fun getPackedSampleFmt(format: Int): Int = fk_get_packed_sample_fmt(format)
+    public actual fun getPlanarSampleFmt(format: Int): Int = fk_get_planar_sample_fmt(format)
+
+    public actual fun optSet(obj: Long, name: String, value: String): Int =
+        fk_opt_set(obj.asPointer(), name, value)
+
+    public actual fun optGet(obj: Long, name: String): String? =
+        fk_opt_get(obj.asPointer(), name)?.toKString()
+
+    public actual fun optSetInt(obj: Long, name: String, value: Long): Int =
+        fk_opt_set_int(obj.asPointer(), name, value)
+
+    public actual fun optGetInt(obj: Long, name: String, fallback: Long): Long =
+        fk_opt_get_int(obj.asPointer(), name, fallback)
+
+    public actual fun optSetDouble(obj: Long, name: String, value: Double): Int =
+        fk_opt_set_double(obj.asPointer(), name, value)
+
+    public actual fun optGetDouble(obj: Long, name: String, fallback: Double): Double =
+        fk_opt_get_double(obj.asPointer(), name, fallback)
+
+    public actual fun optSetDefaults(obj: Long): Unit = fk_opt_set_defaults(obj.asPointer())
+    public actual fun optFree(obj: Long): Unit = fk_opt_free(obj.asPointer())
 
     public actual fun avctxGetInt(ctx: Long, field: Int): Int =
         fk_avctx_get_int(ctx.asPointer(), field)
@@ -268,6 +414,85 @@ public actual object FFmpegNative {
         dstDen: Int,
     ): Unit = fk_packet_rescale_ts(packet.asPointer(), srcNum, srcDen, dstNum, dstDen)
 
+    public actual fun packetRef(dst: Long, src: Long): Int =
+        fk_packet_ref(dst.asPointer(), src.asPointer())
+
+    public actual fun packetCopyProps(dst: Long, src: Long): Int =
+        fk_packet_copy_props(dst.asPointer(), src.asPointer())
+
+    public actual fun packetMoveRef(dst: Long, src: Long): Unit =
+        fk_packet_move_ref(dst.asPointer(), src.asPointer())
+
+    public actual fun packetClone(src: Long): Long = fk_packet_clone(src.asPointer()).asHandle()
+    public actual fun packetMakeRefcounted(packet: Long): Int =
+        fk_packet_make_refcounted(packet.asPointer())
+
+    public actual fun packetMakeWritable(packet: Long): Int =
+        fk_packet_make_writable(packet.asPointer())
+
+    public actual fun packetSetSideData(packet: Long, type: Int, data: ByteArray): Int =
+        data.withPinnedBytes { bytes, size ->
+            fk_packet_set_side_data(packet.asPointer(), type, bytes, size)
+        }
+
+    public actual fun packetGetSideDataSize(packet: Long, type: Int): Int =
+        fk_packet_get_side_data_size(packet.asPointer(), type)
+
+    public actual fun packetCopySideData(packet: Long, type: Int, out: ByteArray): Int =
+        out.withPinnedBytes { bytes, size ->
+            fk_packet_copy_side_data(packet.asPointer(), type, bytes, size)
+        }
+
+    public actual fun packetRemoveSideData(packet: Long, type: Int): Int =
+        fk_packet_remove_side_data(packet.asPointer(), type)
+
+    public actual fun packetSideDataName(type: Int): String? =
+        fk_packet_side_data_name(type)?.toKString()
+
+    public actual fun packetGetPos(packet: Long): Long = fk_packet_get_pos(packet.asPointer())
+    public actual fun packetSetPos(packet: Long, pos: Long): Unit =
+        fk_packet_set_pos(packet.asPointer(), pos)
+
+    public actual fun bsfFindByName(name: String): Long = fk_bsf_find_by_name(name).asHandle()
+    public actual fun bsfGetName(filter: Long): String? =
+        fk_bsf_get_name(filter.asPointer())?.toKString()
+
+    public actual fun bsfAlloc(filter: Long): Long = fk_bsf_alloc(filter.asPointer()).asHandle()
+    public actual fun bsfFree(ctx: Long): Unit = fk_bsf_free(ctx.asPointer())
+    public actual fun bsfInit(ctx: Long): Int = fk_bsf_init(ctx.asPointer())
+    public actual fun bsfSendPacket(ctx: Long, packet: Long): Int =
+        fk_bsf_send_packet(ctx.asPointer(), packet.asPointer())
+
+    public actual fun bsfReceivePacket(ctx: Long, packet: Long): Int =
+        fk_bsf_receive_packet(ctx.asPointer(), packet.asPointer())
+
+    public actual fun bsfFlush(ctx: Long): Unit = fk_bsf_flush(ctx.asPointer())
+    public actual fun bsfSetCodecParameters(ctx: Long, par: Long): Int =
+        fk_bsf_set_codec_parameters(ctx.asPointer(), par.asPointer())
+
+    public actual fun bsfGetCodecParameters(ctx: Long, output: Boolean): Long =
+        fk_bsf_get_codec_parameters(ctx.asPointer(), if (output) 1 else 0).asHandle()
+
+    public actual fun parserInit(codecId: Int): Long = fk_parser_init(codecId).asHandle()
+    public actual fun parserClose(parser: Long): Unit = fk_parser_close(parser.asPointer())
+
+    public actual fun parserParse(
+        parser: Long,
+        avctx: Long,
+        data: ByteArray,
+        out: ByteArray,
+    ): Int = if (data.isEmpty()) {
+        out.withPinnedBytes { outPtr, outSize ->
+            fk_parser_parse(parser.asPointer(), avctx.asPointer(), null, 0, outPtr, outSize)
+        }
+    } else {
+        data.withPinnedBytes { inPtr, inSize ->
+            out.withPinnedBytes { outPtr, outSize ->
+                fk_parser_parse(parser.asPointer(), avctx.asPointer(), inPtr, inSize, outPtr, outSize)
+            }
+        }
+    }
+
     public actual fun codecparAlloc(): Long = fk_codecpar_alloc().asHandle()
     public actual fun codecparFree(par: Long): Unit = fk_codecpar_free(par.asPointer())
     public actual fun codecparFromContext(par: Long, ctx: Long): Int =
@@ -335,6 +560,9 @@ public actual object FFmpegNative {
     public actual fun inputOpenFormat(url: String, formatName: String, dict: Long): Long =
         fk_input_open_format(url, formatName, dict.asPointer()).asHandle()
 
+    public actual fun inputOpenAvio(avio: Long, formatName: String?, dict: Long): Long =
+        fk_input_open_avio(avio.asPointer(), formatName, dict.asPointer()).asHandle()
+
     public actual fun inputFindStreamInfo(ctx: Long, dict: Long): Int =
         fk_input_find_stream_info(ctx.asPointer(), dict.asPointer())
 
@@ -356,6 +584,9 @@ public actual object FFmpegNative {
 
     public actual fun outputOpen(formatName: String, filename: String): Long =
         fk_output_open(formatName, filename).asHandle()
+
+    public actual fun outputOpenAvio(formatName: String, avio: Long): Long =
+        fk_output_open_avio(formatName, avio.asPointer()).asHandle()
 
     public actual fun outputWriteHeader(ctx: Long, dict: Long): Int =
         fk_output_write_header(ctx.asPointer(), dict.asPointer())
@@ -404,6 +635,208 @@ public actual object FFmpegNative {
     public actual fun streamSetCodecpar(stream: Long, par: Long): Int =
         fk_stream_set_codecpar(stream.asPointer(), par.asPointer())
 
+    public actual fun avioAlloc(
+        bufferSize: Int,
+        writeFlag: Boolean,
+        read: AvioReadHandler?,
+        write: AvioWriteHandler?,
+        seek: AvioSeekHandler?,
+    ): Long {
+        val id = nativeAvioNextId++
+        nativeAvioStates[id] = NativeAvioState(read, write, seek)
+        val handle = fk_avio_alloc(
+            bufferSize,
+            if (writeFlag) 1 else 0,
+            id.asCallbackPointer(),
+            if (read != null) staticCFunction(::nativeAvioRead) else null,
+            if (write != null) staticCFunction(::nativeAvioWrite) else null,
+            if (seek != null) staticCFunction(::nativeAvioSeek) else null,
+        ).asHandle()
+        if (handle == 0L) nativeAvioStates.remove(id)
+        return handle
+    }
+
+    public actual fun avioFree(avio: Long): Unit {
+        if (avio == 0L) return
+        val opaque = fk_avio_get_opaque(avio.asPointer()).asHandle()
+        fk_avio_free(avio.asPointer())
+        if (opaque != 0L) nativeAvioStates.remove(opaque)
+    }
+
+    public actual fun avioFlush(avio: Long): Unit = fk_avio_flush(avio.asPointer())
+
+    public actual fun avioOpen(url: String, flags: Int, dict: Long): Long =
+        fk_avio_open(url, flags, dict.asPointer()).asHandle()
+
+    public actual fun avioClose(avio: Long): Unit = fk_avio_close(avio.asPointer())
+    public actual fun avioRead(avio: Long, out: ByteArray): Int =
+        out.withPinnedBytes { data, size -> fk_avio_read(avio.asPointer(), data, size) }
+
+    public actual fun avioWrite(avio: Long, data: ByteArray): Int =
+        data.withPinnedBytes { bytes, size -> fk_avio_write(avio.asPointer(), bytes, size) }
+
+    public actual fun avioSeek(avio: Long, offset: Long, whence: Int): Long =
+        fk_avio_seek(avio.asPointer(), offset, whence)
+
+    public actual fun avioTell(avio: Long): Long = fk_avio_tell(avio.asPointer())
+    public actual fun avioSize(avio: Long): Long = fk_avio_size(avio.asPointer())
+    public actual fun avioFeof(avio: Long): Boolean = fk_avio_feof(avio.asPointer()) != 0
+    public actual fun avioError(avio: Long): Int = fk_avio_error(avio.asPointer())
+    public actual fun avioOpenDynBuf(): Long = fk_avio_open_dyn_buf().asHandle()
+    public actual fun avioCloseDynBuf(avio: Long): Long =
+        fk_avio_close_dyn_buf(avio.asPointer()).asHandle()
+
+    public actual fun avioDynBufSize(buf: Long): Int = fk_avio_dyn_buf_size(buf.asPointer())
+    public actual fun avioDynBufCopy(buf: Long, out: ByteArray): Int =
+        out.withPinnedBytes { data, size -> fk_avio_dyn_buf_copy(buf.asPointer(), data, size) }
+
+    public actual fun avioDynBufFree(buf: Long): Unit = fk_avio_dyn_buf_free(buf.asPointer())
+
+    public actual fun formatNetworkInit(): Int = fk_format_network_init()
+    public actual fun formatNetworkDeinit(): Unit = fk_format_network_deinit()
+    public actual fun formatSeekFile(
+        ctx: Long,
+        streamIndex: Int,
+        minTs: Long,
+        ts: Long,
+        maxTs: Long,
+        flags: Int,
+    ): Int = fk_format_seek_file(ctx.asPointer(), streamIndex, minTs, ts, maxTs, flags)
+
+    public actual fun outputWriteFrame(ctx: Long, packet: Long): Int =
+        fk_output_write_frame(ctx.asPointer(), packet.asPointer())
+
+    public actual fun formatFindBestStream(ctx: Long, type: Int, wanted: Int, related: Int): Int =
+        fk_format_find_best_stream(ctx.asPointer(), type, wanted, related)
+
+    public actual fun formatFlush(ctx: Long): Int = fk_format_flush(ctx.asPointer())
+    public actual fun formatMetadataCount(ctx: Long): Int =
+        fk_format_metadata_count(ctx.asPointer())
+
+    public actual fun formatMetadataKeyAt(ctx: Long, index: Int): String? =
+        fk_format_metadata_key_at(ctx.asPointer(), index)?.toKString()
+
+    public actual fun formatMetadataValueAt(ctx: Long, index: Int): String? =
+        fk_format_metadata_value_at(ctx.asPointer(), index)?.toKString()
+
+    public actual fun formatMetadataGet(ctx: Long, key: String): String? =
+        fk_format_metadata_get(ctx.asPointer(), key)?.toKString()
+
+    public actual fun formatMetadataSet(ctx: Long, key: String, value: String?): Int =
+        fk_format_metadata_set(ctx.asPointer(), key, value)
+
+    public actual fun streamMetadataCount(stream: Long): Int =
+        fk_stream_metadata_count(stream.asPointer())
+
+    public actual fun streamMetadataKeyAt(stream: Long, index: Int): String? =
+        fk_stream_metadata_key_at(stream.asPointer(), index)?.toKString()
+
+    public actual fun streamMetadataValueAt(stream: Long, index: Int): String? =
+        fk_stream_metadata_value_at(stream.asPointer(), index)?.toKString()
+
+    public actual fun streamMetadataGet(stream: Long, key: String): String? =
+        fk_stream_metadata_get(stream.asPointer(), key)?.toKString()
+
+    public actual fun streamMetadataSet(stream: Long, key: String, value: String?): Int =
+        fk_stream_metadata_set(stream.asPointer(), key, value)
+
+    public actual fun filterFindByName(name: String): Long =
+        fk_filter_find_by_name(name).asHandle()
+
+    public actual fun filterName(filter: Long): String? =
+        fk_filter_get_name(filter.asPointer())?.toKString()
+
+    public actual fun filterDescription(filter: Long): String? =
+        fk_filter_get_description(filter.asPointer())?.toKString()
+
+    public actual fun filterCount(): Int = fk_filter_count()
+    public actual fun filterNameAt(index: Int): String? =
+        fk_filter_name_at(index)?.toKString()
+
+    public actual fun filterDescriptionAt(index: Int): String? =
+        fk_filter_description_at(index)?.toKString()
+
+    public actual fun graphParse(graph: Long, filters: String): Int =
+        fk_graph_parse(graph.asPointer(), filters)
+
+    public actual fun graphGetFilter(graph: Long, name: String): Long =
+        fk_graph_get_filter(graph.asPointer(), name).asHandle()
+
+    public actual fun graphDump(graph: Long): String? =
+        fk_graph_dump(graph.asPointer())?.toKString()
+
+    public actual fun graphSegmentParse(graph: Long, filters: String): Long =
+        fk_graph_segment_parse(graph.asPointer(), filters).asHandle()
+
+    public actual fun graphSegmentCreateFilters(segment: Long): Int =
+        fk_graph_segment_create_filters(segment.asPointer())
+
+    public actual fun graphSegmentApplyOpts(segment: Long): Int =
+        fk_graph_segment_apply_opts(segment.asPointer())
+
+    public actual fun graphSegmentInit(segment: Long): Int =
+        fk_graph_segment_init(segment.asPointer())
+
+    public actual fun graphSegmentLink(segment: Long): Int =
+        fk_graph_segment_link(segment.asPointer())
+
+    public actual fun graphSegmentApply(segment: Long): Int =
+        fk_graph_segment_apply(segment.asPointer())
+
+    public actual fun graphSegmentFree(segment: Long): Unit =
+        fk_graph_segment_free(segment.asPointer())
+
+    public actual fun buffersrcAddFrameFlags(src: Long, frame: Long, flags: Int): Int =
+        fk_buffersrc_add_frame_flags(src.asPointer(), frame.asPointer(), flags)
+
+    public actual fun buffersinkGetFrameFlags(sink: Long, frame: Long, flags: Int): Int =
+        fk_buffersink_get_frame_flags(sink.asPointer(), frame.asPointer(), flags)
+
+    public actual fun buffersinkGetSamples(sink: Long, frame: Long, nbSamples: Int): Int =
+        fk_buffersink_get_samples(sink.asPointer(), frame.asPointer(), nbSamples)
+
+    public actual fun buffersinkMediaType(sink: Long): Int =
+        fk_buffersink_get_media_type(sink.asPointer())
+
+    public actual fun buffersinkFormat(sink: Long): Int =
+        fk_buffersink_get_format(sink.asPointer())
+
+    public actual fun buffersinkTimeBase(sink: Long): Long = memScoped {
+        val num = alloc<IntVar>()
+        val den = alloc<IntVar>()
+        if (fk_buffersink_get_time_base(sink.asPointer(), num.ptr, den.ptr) < 0) 0L
+        else packRational(num.value, den.value)
+    }
+
+    public actual fun buffersinkFrameRate(sink: Long): Long = memScoped {
+        val num = alloc<IntVar>()
+        val den = alloc<IntVar>()
+        if (fk_buffersink_get_frame_rate(sink.asPointer(), num.ptr, den.ptr) < 0) 0L
+        else packRational(num.value, den.value)
+    }
+
+    public actual fun buffersinkWidth(sink: Long): Int =
+        fk_buffersink_get_width(sink.asPointer())
+
+    public actual fun buffersinkHeight(sink: Long): Int =
+        fk_buffersink_get_height(sink.asPointer())
+
+    public actual fun buffersinkSampleRate(sink: Long): Int =
+        fk_buffersink_get_sample_rate(sink.asPointer())
+
+    public actual fun buffersinkChannels(sink: Long): Int =
+        fk_buffersink_get_channels(sink.asPointer())
+
+    public actual fun buffersinkSampleAspectRatio(sink: Long): Long = memScoped {
+        val num = alloc<IntVar>()
+        val den = alloc<IntVar>()
+        if (fk_buffersink_get_sample_aspect_ratio(sink.asPointer(), num.ptr, den.ptr) < 0) 0L
+        else packRational(num.value, den.value)
+    }
+
+    public actual fun buffersinkGetChLayout(sink: Long): Long =
+        fk_buffersink_get_ch_layout(sink.asPointer()).asHandle()
+
     public actual fun graphAlloc(): Long = fk_graph_alloc().asHandle()
     public actual fun graphFree(graph: Long): Unit = fk_graph_free(graph.asPointer())
 
@@ -446,6 +879,65 @@ public actual object FFmpegNative {
     public actual fun swsScaleFrame(ctx: Long, dst: Long, src: Long): Int =
         fk_sws_scale_frame(ctx.asPointer(), dst.asPointer(), src.asPointer())
 
+    public actual fun swsScaleRaw(ctx: Long, dst: Long, src: Long): Int =
+        fk_sws_scale(ctx.asPointer(), dst.asPointer(), src.asPointer())
+
+    public actual fun swsFrameStart(ctx: Long, dst: Long, src: Long): Int =
+        fk_sws_frame_start(ctx.asPointer(), dst.asPointer(), src.asPointer())
+
+    public actual fun swsFrameSetup(ctx: Long, dst: Long, src: Long): Int =
+        fk_sws_frame_setup(ctx.asPointer(), dst.asPointer(), src.asPointer())
+
+    public actual fun swsFrameEnd(ctx: Long): Unit = fk_sws_frame_end(ctx.asPointer())
+    public actual fun swsSendSlice(ctx: Long, start: Int, height: Int): Int =
+        fk_sws_send_slice(ctx.asPointer(), start, height)
+
+    public actual fun swsReceiveSlice(ctx: Long, start: Int, height: Int): Int =
+        fk_sws_receive_slice(ctx.asPointer(), start, height)
+
+    public actual fun swsReceiveSliceAlignment(ctx: Long): Int =
+        fk_sws_receive_slice_alignment(ctx.asPointer())
+
+    public actual fun swsIsSupportedInput(format: Int): Int = fk_sws_is_supported_input(format)
+    public actual fun swsIsSupportedOutput(format: Int): Int = fk_sws_is_supported_output(format)
+    public actual fun swsIsSupportedEndianness(format: Int): Int =
+        fk_sws_is_supported_endianness(format)
+
+    public actual fun swsTestFormat(format: Int, output: Int): Int =
+        fk_sws_test_format(format, output)
+
+    public actual fun swsTestColorspace(colorspace: Int, output: Int): Int =
+        fk_sws_test_colorspace(colorspace, output)
+
+    public actual fun swsTestPrimaries(primaries: Int, output: Int): Int =
+        fk_sws_test_primaries(primaries, output)
+
+    public actual fun swsTestTransfer(transfer: Int, output: Int): Int =
+        fk_sws_test_transfer(transfer, output)
+
+    public actual fun swsTestFrame(frame: Long, output: Int): Int =
+        fk_sws_test_frame(frame.asPointer(), output)
+
+    public actual fun swsGetColorspace(ctx: Long, out: ByteArray): Int =
+        out.withPinnedBytes { bytes, size -> fk_sws_get_colorspace(ctx.asPointer(), bytes, size) }
+
+    public actual fun swsSetColorspace(
+        ctx: Long,
+        srcRange: Int,
+        dstRange: Int,
+        brightness: Int,
+        contrast: Int,
+        saturation: Int,
+    ): Int = fk_sws_set_colorspace(
+        ctx.asPointer(),
+        srcRange,
+        dstRange,
+        brightness,
+        contrast,
+        saturation,
+    )
+
+
     public actual fun swrAllocSetOpts(
         outSampleRate: Int,
         outFormat: Int,
@@ -462,6 +954,51 @@ public actual object FFmpegNative {
         inChannels,
     ).asHandle()
 
+    public actual fun swrAllocSetOpts2(
+        outLayout: Long,
+        outFormat: Int,
+        outSampleRate: Int,
+        inLayout: Long,
+        inFormat: Int,
+        inSampleRate: Int,
+    ): Long = fk_swr_alloc_set_opts2(
+        outLayout.asPointer(),
+        outFormat,
+        outSampleRate,
+        inLayout.asPointer(),
+        inFormat,
+        inSampleRate,
+    ).asHandle()
+
+    public actual fun swrIsInitialized(ctx: Long): Boolean =
+        fk_swr_is_initialized(ctx.asPointer()) != 0
+
+    public actual fun swrClose(ctx: Long): Unit = fk_swr_close(ctx.asPointer())
+    public actual fun swrConvert(ctx: Long, outFrame: Long, outCount: Int, inFrame: Long, inCount: Int): Int =
+        fk_swr_convert(ctx.asPointer(), outFrame.asPointer(), outCount, inFrame.asPointer(), inCount)
+
+    public actual fun swrGetDelay(ctx: Long, base: Long): Long =
+        fk_swr_get_delay(ctx.asPointer(), base)
+
+    public actual fun swrSetCompensation(ctx: Long, sampleDelta: Int, compensationDistance: Int): Int =
+        fk_swr_set_compensation(ctx.asPointer(), sampleDelta, compensationDistance)
+
+    public actual fun swrSetChannelMapping(ctx: Long, map: ByteArray, count: Int): Int =
+        map.withPinnedBytes { bytes, _ ->
+            fk_swr_set_channel_mapping(ctx.asPointer(), bytes, count)
+        }
+
+    public actual fun swrDropOutput(ctx: Long, count: Int): Int =
+        fk_swr_drop_output(ctx.asPointer(), count)
+
+    public actual fun swrInjectSilence(ctx: Long, count: Int): Int =
+        fk_swr_inject_silence(ctx.asPointer(), count)
+
+    public actual fun swrNextPts(ctx: Long, pts: Long): Long = fk_swr_next_pts(ctx.asPointer(), pts)
+    public actual fun swrConfigFrame(ctx: Long, outFrame: Long, inFrame: Long): Int =
+        fk_swr_config_frame(ctx.asPointer(), outFrame.asPointer(), inFrame.asPointer())
+
+
     public actual fun swrInit(ctx: Long): Int = fk_swr_init(ctx.asPointer())
     public actual fun swrConvertFrame(ctx: Long, out: Long, input: Long): Int =
         fk_swr_convert_frame(ctx.asPointer(), out.asPointer(), input.asPointer())
@@ -472,4 +1009,40 @@ public actual object FFmpegNative {
     public actual fun swrFree(ctx: Long): Unit = fk_swr_free(ctx.asPointer())
 
     public actual fun deviceRegisterAll(): Unit = fk_device_register_all()
+    public actual fun deviceListInputSources(device: Long, deviceName: String?, dict: Long): Long =
+        fk_device_list_input_sources(device.asPointer(), deviceName, dict.asPointer()).asHandle()
+
+    public actual fun deviceListOutputSinks(device: Long, deviceName: String?, dict: Long): Long =
+        fk_device_list_output_sinks(device.asPointer(), deviceName, dict.asPointer()).asHandle()
+
+    public actual fun deviceListDevices(formatCtx: Long): Long =
+        fk_device_list_devices(formatCtx.asPointer()).asHandle()
+
+    public actual fun deviceListFree(list: Long): Unit = fk_device_list_free(list.asPointer())
+    public actual fun deviceListCount(list: Long): Int = fk_device_list_count(list.asPointer())
+    public actual fun deviceListDefault(list: Long): Int = fk_device_list_default(list.asPointer())
+    public actual fun deviceListName(list: Long, index: Int): String? =
+        fk_device_list_name(list.asPointer(), index)?.toKString()
+
+    public actual fun deviceListDescription(list: Long, index: Int): String? =
+        fk_device_list_description(list.asPointer(), index)?.toKString()
+
+    public actual fun deviceListMediaTypeCount(list: Long, index: Int): Int =
+        fk_device_list_media_type_count(list.asPointer(), index)
+
+    public actual fun deviceListMediaTypeAt(list: Long, index: Int, mediaIndex: Int): Int =
+        fk_device_list_media_type_at(list.asPointer(), index, mediaIndex)
+
+    public actual fun deviceAppToDevControlMessage(ctx: Long, type: Int, data: ByteArray): Int =
+        data.withPinnedBytes { bytes, size ->
+            fk_device_app_to_dev_control_message(ctx.asPointer(), type, bytes, size)
+        }
+
+    public actual fun deviceDevToAppControlMessage(ctx: Long, type: Int, data: ByteArray): Int =
+        data.withPinnedBytes { bytes, size ->
+            fk_device_dev_to_app_control_message(ctx.asPointer(), type, bytes, size)
+        }
+
+    public actual fun deviceConfiguration(): String? = fk_avdevice_configuration()?.toKString()
+    public actual fun deviceLicense(): String? = fk_avdevice_license()?.toKString()
 }

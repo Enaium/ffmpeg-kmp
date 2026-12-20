@@ -15,6 +15,36 @@ linkerOpts.macos_arm64 = -lm \
     -framework CoreFoundation -framework CoreVideo -framework CoreMedia \
     -framework AVFoundation -framework CoreGraphics -framework ApplicationServices \
     -framework IOKit -framework Foundation
+linkerOpts.ios_arm64 = -lm \
+    -framework CoreFoundation -framework CoreVideo -framework CoreMedia \
+    -framework AVFoundation -framework CoreGraphics -framework Foundation
+linkerOpts.ios_x64 = -lm \
+    -framework CoreFoundation -framework CoreVideo -framework CoreMedia \
+    -framework AVFoundation -framework CoreGraphics -framework Foundation
+linkerOpts.ios_simulator_arm64 = -lm \
+    -framework CoreFoundation -framework CoreVideo -framework CoreMedia \
+    -framework AVFoundation -framework CoreGraphics -framework Foundation
+linkerOpts.tvos_arm64 = -lm \
+    -framework CoreFoundation -framework CoreVideo -framework CoreMedia \
+    -framework AVFoundation -framework CoreGraphics -framework Foundation
+linkerOpts.tvos_x64 = -lm \
+    -framework CoreFoundation -framework CoreVideo -framework CoreMedia \
+    -framework AVFoundation -framework CoreGraphics -framework Foundation
+linkerOpts.tvos_simulator_arm64 = -lm \
+    -framework CoreFoundation -framework CoreVideo -framework CoreMedia \
+    -framework AVFoundation -framework CoreGraphics -framework Foundation
+linkerOpts.watchos_arm64 = -lm \
+    -framework CoreFoundation -framework CoreVideo -framework CoreMedia \
+    -framework CoreGraphics -framework Foundation
+linkerOpts.watchos_device_arm64 = -lm \
+    -framework CoreFoundation -framework CoreVideo -framework CoreMedia \
+    -framework CoreGraphics -framework Foundation
+linkerOpts.watchos_x64 = -lm \
+    -framework CoreFoundation -framework CoreVideo -framework CoreMedia \
+    -framework CoreGraphics -framework Foundation
+linkerOpts.watchos_simulator_arm64 = -lm \
+    -framework CoreFoundation -framework CoreVideo -framework CoreMedia \
+    -framework CoreGraphics -framework Foundation
 linkerOpts.android_arm64 = -lm -llog
 linkerOpts.android_arm32 = -lm -llog
 linkerOpts.android_x64 = -lm -llog

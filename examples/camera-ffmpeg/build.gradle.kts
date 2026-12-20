@@ -110,7 +110,7 @@ kotlin {
             dependencies {
                 implementation(libs.kotlinx.browser)
                 implementation(npm("@enaium/sdl-kmp", "1.0.14-fixed.3.4.18"))
-                implementation(npm("@enaium/imgui-kmp", "1.0.17-fixed.1.93.0"))
+                implementation(npm("@enaium/imgui-kmp", "1.0.19-fixed.1.93.1"))
                 // getUserMedia glue for camera-kmp's browser backend; the page
                 // loads it before the Kotlin module (see index.html).
                 implementation(npm("@enaium/camera-kmp", libs.versions.camera.get()))

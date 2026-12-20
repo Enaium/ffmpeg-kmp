@@ -69,6 +69,53 @@ public class AvPacket private constructor(handle: Long) : AutoCloseable {
         )
     }
 
+    public var pos: Long
+        get() = FFmpegNative.packetGetPos(handle)
+        set(value) { FFmpegNative.packetSetPos(handle, value) }
+
+    public fun ref(destination: AvPacket) {
+        AvError.check(FFmpegNative.packetRef(destination.handle, handle), "av_packet_ref")
+    }
+
+    public fun copyProps(destination: AvPacket) {
+        AvError.check(FFmpegNative.packetCopyProps(destination.handle, handle), "av_packet_copy_props")
+    }
+
+    public fun moveRef(destination: AvPacket) {
+        FFmpegNative.packetMoveRef(destination.handle, handle)
+    }
+
+    public fun clone(): AvPacket {
+        val cloned = FFmpegNative.packetClone(handle)
+        if (cloned == 0L) throw AvException("av_packet_clone failed", FFmpegNative.lastError())
+        return AvPacket(cloned)
+    }
+
+    public fun makeRefcounted() {
+        AvError.check(FFmpegNative.packetMakeRefcounted(handle), "av_packet_make_refcounted")
+    }
+
+    public fun makeWritable() {
+        AvError.check(FFmpegNative.packetMakeWritable(handle), "av_packet_make_writable")
+    }
+
+    public fun setSideData(type: Int, data: ByteArray) {
+        AvError.check(FFmpegNative.packetSetSideData(handle, type, data), "av_packet_set_side_data")
+    }
+
+    public fun sideData(type: Int): ByteArray? {
+        val size = FFmpegNative.packetGetSideDataSize(handle, type)
+        if (size <= 0) return null
+        val out = ByteArray(size)
+        val copied = FFmpegNative.packetCopySideData(handle, type, out)
+        AvError.check(copied, "av_packet_get_side_data")
+        return if (copied == size) out else out.copyOf(copied)
+    }
+
+    public fun removeSideData(type: Int) {
+        AvError.check(FFmpegNative.packetRemoveSideData(handle, type), "av_packet_remove_side_data")
+    }
+
     override fun close() {
         if (handle != 0L) {
             FFmpegNative.packetFree(handle)
@@ -82,5 +129,7 @@ public class AvPacket private constructor(handle: Long) : AutoCloseable {
             if (handle == 0L) throw AvException("av_packet_alloc failed")
             return AvPacket(handle)
         }
+
+        public fun sideDataName(type: Int): String? = FFmpegNative.packetSideDataName(type)
     }
 }

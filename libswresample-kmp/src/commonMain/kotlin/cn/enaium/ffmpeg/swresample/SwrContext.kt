@@ -9,6 +9,7 @@
 
 package cn.enaium.ffmpeg.swresample
 
+import cn.enaium.ffmpeg.avutil.AvChannelLayout
 import cn.enaium.ffmpeg.avutil.AvError
 import cn.enaium.ffmpeg.avutil.AvException
 import cn.enaium.ffmpeg.avutil.AvFrame
@@ -46,12 +47,78 @@ public class SwrContext private constructor(
         )
     }
 
+    /** Calls raw `swr_convert` using frame planes and returns output samples. */
+    public fun convertRaw(
+        output: AvFrame,
+        input: AvFrame?,
+        outSamples: Int = output.nbSamples,
+        inSamples: Int = input?.nbSamples ?: 0,
+    ): Int = AvError.check(
+        FFmpegNative.swrConvert(
+            handle,
+            output.handle,
+            outSamples,
+            input?.handle ?: 0L,
+            inSamples,
+        ),
+        "swr_convert",
+    )
+
     /** Upper bound on the output samples for [inputSamples] input samples. */
     public fun outSamples(inputSamples: Int): Int =
         AvError.check(
             FFmpegNative.swrOutSamples(handle, inputSamples),
             "swr_get_out_samples",
         )
+
+    public val isInitialized: Boolean get() = FFmpegNative.swrIsInitialized(handle)
+
+    /** Calls `swr_close`; the context can be reinitialized by [init]. */
+    public fun closeContext() = FFmpegNative.swrClose(handle)
+
+    public fun init() {
+        AvError.check(FFmpegNative.swrInit(handle), "swr_init")
+    }
+
+    public fun delay(base: Long): Long = FFmpegNative.swrGetDelay(handle, base)
+
+    public fun setCompensation(sampleDelta: Int, compensationDistance: Int) {
+        AvError.check(
+            FFmpegNative.swrSetCompensation(handle, sampleDelta, compensationDistance),
+            "swr_set_compensation",
+        )
+    }
+
+    public fun setChannelMapping(map: IntArray) {
+        val bytes = ByteArray(map.size * 4)
+        map.forEachIndexed { index, value ->
+            bytes[index * 4] = value.toByte()
+            bytes[index * 4 + 1] = (value shr 8).toByte()
+            bytes[index * 4 + 2] = (value shr 16).toByte()
+            bytes[index * 4 + 3] = (value shr 24).toByte()
+        }
+        AvError.check(
+            FFmpegNative.swrSetChannelMapping(handle, bytes, map.size),
+            "swr_set_channel_mapping",
+        )
+    }
+
+    public fun dropOutput(count: Int) {
+        AvError.check(FFmpegNative.swrDropOutput(handle, count), "swr_drop_output")
+    }
+
+    public fun injectSilence(count: Int) {
+        AvError.check(FFmpegNative.swrInjectSilence(handle, count), "swr_inject_silence")
+    }
+
+    public fun nextPts(pts: Long): Long = FFmpegNative.swrNextPts(handle, pts)
+
+    public fun configFrame(output: AvFrame, input: AvFrame?) {
+        AvError.check(
+            FFmpegNative.swrConfigFrame(handle, output.handle, input?.handle ?: 0L),
+            "swr_config_frame",
+        )
+    }
 
     override fun close() {
         if (handle != 0L) {
@@ -83,7 +150,12 @@ public class SwrContext private constructor(
                     FFmpegNative.lastError(),
                 )
             }
-            AvError.check(FFmpegNative.swrInit(handle), "swr_init")
+            try {
+                AvError.check(FFmpegNative.swrInit(handle), "swr_init")
+            } catch (error: Throwable) {
+                FFmpegNative.swrFree(handle)
+                throw error
+            }
             return SwrContext(
                 handle,
                 inputSampleRate,
@@ -92,6 +164,43 @@ public class SwrContext private constructor(
                 outputSampleRate,
                 outputFormat,
                 outputChannels,
+            )
+        }
+
+        /** Creates a resampler using explicit channel layouts. */
+        public fun create(
+            inputLayout: AvChannelLayout,
+            inputFormat: Int,
+            inputSampleRate: Int,
+            outputLayout: AvChannelLayout,
+            outputFormat: Int,
+            outputSampleRate: Int,
+        ): SwrContext {
+            val handle = FFmpegNative.swrAllocSetOpts2(
+                outputLayout.handle,
+                outputFormat,
+                outputSampleRate,
+                inputLayout.handle,
+                inputFormat,
+                inputSampleRate,
+            )
+            if (handle == 0L) {
+                throw AvException("swr_alloc_set_opts2 failed", FFmpegNative.lastError())
+            }
+            try {
+                AvError.check(FFmpegNative.swrInit(handle), "swr_init")
+            } catch (error: Throwable) {
+                FFmpegNative.swrFree(handle)
+                throw error
+            }
+            return SwrContext(
+                handle,
+                inputSampleRate,
+                inputFormat,
+                inputLayout.channels,
+                outputSampleRate,
+                outputFormat,
+                outputLayout.channels,
             )
         }
     }

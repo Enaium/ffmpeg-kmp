@@ -47,6 +47,7 @@ public expect object FFmpegNative {
 
     public fun errorEagain(): Int
     public fun errorEof(): Int
+    public fun errorEio(): Int
     public fun errorString(error: Int): String
 
     public fun pixFmtName(format: Int): String?
@@ -98,6 +99,47 @@ public expect object FFmpegNative {
     public fun framePlaneSize(frame: Long, plane: Int): Int
     public fun frameCopyPlane(frame: Long, plane: Int, out: ByteArray): Int
     public fun frameWritePlane(frame: Long, plane: Int, data: ByteArray): Int
+
+    public fun bufferAlloc(size: Int): Long
+    public fun bufferAllocZ(size: Int): Long
+    public fun bufferRef(ref: Long): Long
+    public fun bufferUnref(ref: Long)
+    public fun bufferIsWritable(ref: Long): Boolean
+    public fun bufferMakeWritable(ref: Long): Long
+    public fun bufferSize(ref: Long): Int
+    public fun bufferCopyData(ref: Long, out: ByteArray): Int
+    public fun bufferWriteData(ref: Long, data: ByteArray): Int
+
+    public fun channelLayoutCreate(): Long
+    public fun channelLayoutFree(layout: Long)
+    public fun channelLayoutDefault(layout: Long, channels: Int): Int
+    public fun channelLayoutFromString(layout: Long, value: String): Int
+    public fun channelLayoutCopy(dst: Long, src: Long): Int
+    public fun channelLayoutClone(src: Long): Long
+    public fun channelLayoutCompare(a: Long, b: Long): Int
+    public fun channelLayoutChannels(layout: Long): Int
+    public fun channelLayoutIsValid(layout: Long): Boolean
+    public fun channelLayoutDescribe(layout: Long): String?
+    public fun channelLayoutChannelAt(layout: Long, index: Int): Int
+    public fun channelLayoutIndexOf(layout: Long, channel: Int): Int
+
+    public fun imageBufferSize(format: Int, width: Int, height: Int, align: Int): Int
+    public fun imageCheckSize(width: Int, height: Int): Int
+    public fun imageLinesize(format: Int, width: Int, plane: Int): Int
+    public fun imageBitsPerPixel(format: Int): Int
+    public fun samplesBufferSize(channels: Int, nbSamples: Int, format: Int, align: Int): Int
+    public fun sampleFmtIsPlanar(format: Int): Boolean
+    public fun getPackedSampleFmt(format: Int): Int
+    public fun getPlanarSampleFmt(format: Int): Int
+
+    public fun optSet(obj: Long, name: String, value: String): Int
+    public fun optGet(obj: Long, name: String): String?
+    public fun optSetInt(obj: Long, name: String, value: Long): Int
+    public fun optGetInt(obj: Long, name: String, fallback: Long): Long
+    public fun optSetDouble(obj: Long, name: String, value: Double): Int
+    public fun optGetDouble(obj: Long, name: String, fallback: Double): Double
+    public fun optSetDefaults(obj: Long)
+    public fun optFree(obj: Long)
 
     // ==================== libavcodec ====================
 
@@ -158,6 +200,35 @@ public expect object FFmpegNative {
         dstDen: Int,
     )
 
+    public fun packetRef(dst: Long, src: Long): Int
+    public fun packetCopyProps(dst: Long, src: Long): Int
+    public fun packetMoveRef(dst: Long, src: Long)
+    public fun packetClone(src: Long): Long
+    public fun packetMakeRefcounted(packet: Long): Int
+    public fun packetMakeWritable(packet: Long): Int
+    public fun packetSetSideData(packet: Long, type: Int, data: ByteArray): Int
+    public fun packetGetSideDataSize(packet: Long, type: Int): Int
+    public fun packetCopySideData(packet: Long, type: Int, out: ByteArray): Int
+    public fun packetRemoveSideData(packet: Long, type: Int): Int
+    public fun packetSideDataName(type: Int): String?
+    public fun packetGetPos(packet: Long): Long
+    public fun packetSetPos(packet: Long, pos: Long)
+
+    public fun bsfFindByName(name: String): Long
+    public fun bsfGetName(filter: Long): String?
+    public fun bsfAlloc(filter: Long): Long
+    public fun bsfFree(ctx: Long)
+    public fun bsfInit(ctx: Long): Int
+    public fun bsfSendPacket(ctx: Long, packet: Long): Int
+    public fun bsfReceivePacket(ctx: Long, packet: Long): Int
+    public fun bsfFlush(ctx: Long)
+    public fun bsfSetCodecParameters(ctx: Long, par: Long): Int
+    public fun bsfGetCodecParameters(ctx: Long, output: Boolean): Long
+
+    public fun parserInit(codecId: Int): Long
+    public fun parserClose(parser: Long)
+    public fun parserParse(parser: Long, avctx: Long, data: ByteArray, out: ByteArray): Int
+
     public fun codecparAlloc(): Long
     public fun codecparFree(par: Long)
     public fun codecparFromContext(par: Long, ctx: Long): Int
@@ -188,6 +259,7 @@ public expect object FFmpegNative {
 
     public fun inputOpen(url: String, dict: Long): Long
     public fun inputOpenFormat(url: String, formatName: String, dict: Long): Long
+    public fun inputOpenAvio(avio: Long, formatName: String?, dict: Long): Long
     public fun inputFindStreamInfo(ctx: Long, dict: Long): Int
     public fun inputClose(ctx: Long)
     public fun inputReadFrame(ctx: Long, packet: Long): Int
@@ -200,6 +272,7 @@ public expect object FFmpegNative {
     public fun formatName(ctx: Long): String?
 
     public fun outputOpen(formatName: String, filename: String): Long
+    public fun outputOpenAvio(formatName: String, avio: Long): Long
     public fun outputWriteHeader(ctx: Long, dict: Long): Int
     public fun outputWritePacket(ctx: Long, packet: Long): Int
     public fun outputWriteTrailer(ctx: Long): Int
@@ -214,15 +287,93 @@ public expect object FFmpegNative {
     public fun streamCodecpar(stream: Long): Long
     public fun streamSetCodecpar(stream: Long, par: Long): Int
 
+    public fun avioAlloc(
+        bufferSize: Int,
+        writeFlag: Boolean,
+        read: AvioReadHandler?,
+        write: AvioWriteHandler?,
+        seek: AvioSeekHandler?,
+    ): Long
+    public fun avioFree(avio: Long)
+    public fun avioFlush(avio: Long)
+    public fun avioOpen(url: String, flags: Int, dict: Long): Long
+    public fun avioClose(avio: Long)
+    public fun avioRead(avio: Long, out: ByteArray): Int
+    public fun avioWrite(avio: Long, data: ByteArray): Int
+    public fun avioSeek(avio: Long, offset: Long, whence: Int): Long
+    public fun avioTell(avio: Long): Long
+    public fun avioSize(avio: Long): Long
+    public fun avioFeof(avio: Long): Boolean
+    public fun avioError(avio: Long): Int
+    public fun avioOpenDynBuf(): Long
+    public fun avioCloseDynBuf(avio: Long): Long
+    public fun avioDynBufSize(buf: Long): Int
+    public fun avioDynBufCopy(buf: Long, out: ByteArray): Int
+    public fun avioDynBufFree(buf: Long)
+
+    public fun formatNetworkInit(): Int
+    public fun formatNetworkDeinit()
+    public fun formatSeekFile(
+        ctx: Long,
+        streamIndex: Int,
+        minTs: Long,
+        ts: Long,
+        maxTs: Long,
+        flags: Int,
+    ): Int
+    public fun outputWriteFrame(ctx: Long, packet: Long): Int
+    public fun formatFindBestStream(ctx: Long, type: Int, wanted: Int, related: Int): Int
+    public fun formatFlush(ctx: Long): Int
+    public fun formatMetadataCount(ctx: Long): Int
+    public fun formatMetadataKeyAt(ctx: Long, index: Int): String?
+    public fun formatMetadataValueAt(ctx: Long, index: Int): String?
+    public fun formatMetadataGet(ctx: Long, key: String): String?
+    public fun formatMetadataSet(ctx: Long, key: String, value: String?): Int
+    public fun streamMetadataCount(stream: Long): Int
+    public fun streamMetadataKeyAt(stream: Long, index: Int): String?
+    public fun streamMetadataValueAt(stream: Long, index: Int): String?
+    public fun streamMetadataGet(stream: Long, key: String): String?
+    public fun streamMetadataSet(stream: Long, key: String, value: String?): Int
+
     // ==================== libavfilter ====================
+
+    public fun filterFindByName(name: String): Long
+    public fun filterName(filter: Long): String?
+    public fun filterDescription(filter: Long): String?
+    public fun filterCount(): Int
+    public fun filterNameAt(index: Int): String?
+    public fun filterDescriptionAt(index: Int): String?
 
     public fun graphAlloc(): Long
     public fun graphFree(graph: Long)
     public fun graphCreateFilter(graph: Long, name: String, instanceName: String, args: String?): Long
     public fun graphLink(src: Long, srcPad: Int, dst: Long, dstPad: Int): Int
     public fun graphConfig(graph: Long): Int
+    public fun graphParse(graph: Long, filters: String): Int
+    public fun graphGetFilter(graph: Long, name: String): Long
+    public fun graphDump(graph: Long): String?
+    public fun graphSegmentParse(graph: Long, filters: String): Long
+    public fun graphSegmentCreateFilters(segment: Long): Int
+    public fun graphSegmentApplyOpts(segment: Long): Int
+    public fun graphSegmentInit(segment: Long): Int
+    public fun graphSegmentLink(segment: Long): Int
+    public fun graphSegmentApply(segment: Long): Int
+    public fun graphSegmentFree(segment: Long)
     public fun buffersrcAddFrame(src: Long, frame: Long): Int
+    public fun buffersrcAddFrameFlags(src: Long, frame: Long, flags: Int): Int
     public fun buffersinkGetFrame(sink: Long, frame: Long): Int
+    public fun buffersinkGetFrameFlags(sink: Long, frame: Long, flags: Int): Int
+    public fun buffersinkGetSamples(sink: Long, frame: Long, nbSamples: Int): Int
+    public fun buffersinkMediaType(sink: Long): Int
+    public fun buffersinkFormat(sink: Long): Int
+    public fun buffersinkTimeBase(sink: Long): Long
+    public fun buffersinkFrameRate(sink: Long): Long
+    public fun buffersinkWidth(sink: Long): Int
+    public fun buffersinkHeight(sink: Long): Int
+    public fun buffersinkSampleRate(sink: Long): Int
+    public fun buffersinkChannels(sink: Long): Int
+    public fun buffersinkSampleAspectRatio(sink: Long): Long
+    public fun buffersinkGetChLayout(sink: Long): Long
 
     // ==================== libswscale ====================
 
@@ -238,6 +389,30 @@ public expect object FFmpegNative {
 
     public fun swsFreeContext(ctx: Long)
     public fun swsScaleFrame(ctx: Long, dst: Long, src: Long): Int
+    public fun swsScaleRaw(ctx: Long, dst: Long, src: Long): Int
+    public fun swsFrameStart(ctx: Long, dst: Long, src: Long): Int
+    public fun swsFrameSetup(ctx: Long, dst: Long, src: Long): Int
+    public fun swsFrameEnd(ctx: Long)
+    public fun swsSendSlice(ctx: Long, start: Int, height: Int): Int
+    public fun swsReceiveSlice(ctx: Long, start: Int, height: Int): Int
+    public fun swsReceiveSliceAlignment(ctx: Long): Int
+    public fun swsIsSupportedInput(format: Int): Int
+    public fun swsIsSupportedOutput(format: Int): Int
+    public fun swsIsSupportedEndianness(format: Int): Int
+    public fun swsTestFormat(format: Int, output: Int): Int
+    public fun swsTestColorspace(colorspace: Int, output: Int): Int
+    public fun swsTestPrimaries(primaries: Int, output: Int): Int
+    public fun swsTestTransfer(transfer: Int, output: Int): Int
+    public fun swsTestFrame(frame: Long, output: Int): Int
+    public fun swsGetColorspace(ctx: Long, out: ByteArray): Int
+    public fun swsSetColorspace(
+        ctx: Long,
+        srcRange: Int,
+        dstRange: Int,
+        brightness: Int,
+        contrast: Int,
+        saturation: Int,
+    ): Int
 
     // ==================== libswresample ====================
 
@@ -254,8 +429,40 @@ public expect object FFmpegNative {
     public fun swrConvertFrame(ctx: Long, out: Long, input: Long): Int
     public fun swrOutSamples(ctx: Long, inSamples: Int): Int
     public fun swrFree(ctx: Long)
+    public fun swrAllocSetOpts2(
+        outLayout: Long,
+        outFormat: Int,
+        outSampleRate: Int,
+        inLayout: Long,
+        inFormat: Int,
+        inSampleRate: Int,
+    ): Long
+    public fun swrIsInitialized(ctx: Long): Boolean
+    public fun swrClose(ctx: Long)
+    public fun swrConvert(ctx: Long, outFrame: Long, outCount: Int, inFrame: Long, inCount: Int): Int
+    public fun swrGetDelay(ctx: Long, base: Long): Long
+    public fun swrSetCompensation(ctx: Long, sampleDelta: Int, compensationDistance: Int): Int
+    public fun swrSetChannelMapping(ctx: Long, map: ByteArray, count: Int): Int
+    public fun swrDropOutput(ctx: Long, count: Int): Int
+    public fun swrInjectSilence(ctx: Long, count: Int): Int
+    public fun swrNextPts(ctx: Long, pts: Long): Long
+    public fun swrConfigFrame(ctx: Long, outFrame: Long, inFrame: Long): Int
 
     // ==================== libavdevice ====================
 
     public fun deviceRegisterAll()
+    public fun deviceListInputSources(device: Long, deviceName: String?, dict: Long): Long
+    public fun deviceListOutputSinks(device: Long, deviceName: String?, dict: Long): Long
+    public fun deviceListDevices(formatCtx: Long): Long
+    public fun deviceListFree(list: Long)
+    public fun deviceListCount(list: Long): Int
+    public fun deviceListDefault(list: Long): Int
+    public fun deviceListName(list: Long, index: Int): String?
+    public fun deviceListDescription(list: Long, index: Int): String?
+    public fun deviceListMediaTypeCount(list: Long, index: Int): Int
+    public fun deviceListMediaTypeAt(list: Long, index: Int, mediaIndex: Int): Int
+    public fun deviceAppToDevControlMessage(ctx: Long, type: Int, data: ByteArray): Int
+    public fun deviceDevToAppControlMessage(ctx: Long, type: Int, data: ByteArray): Int
+    public fun deviceConfiguration(): String?
+    public fun deviceLicense(): String?
 }

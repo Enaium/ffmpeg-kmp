@@ -31,6 +31,14 @@ public object AvFormat {
     /** `av_guess_format` with a short name. */
     public fun findOutputFormat(name: String): AvOutputFormat? =
         FFmpegNative.formatFindOutputFormat(name).takeIf { it != 0L }?.let(::AvOutputFormat)
+
+    /** `avformat_network_init`. Call once before using network protocols. */
+    public fun networkInit() {
+        AvError.check(FFmpegNative.formatNetworkInit(), "avformat_network_init")
+    }
+
+    /** `avformat_network_deinit`. */
+    public fun networkDeinit() = FFmpegNative.formatNetworkDeinit()
 }
 
 /** An `AVInputFormat` descriptor owned by libavformat. */
@@ -75,6 +83,21 @@ public class AvStream internal constructor(
             "avcodec_parameters_copy(stream)",
         )
     }
+
+    public fun metadata(): Map<String, String> =
+        buildMap {
+            val count = FFmpegNative.streamMetadataCount(handle)
+            for (index in 0 until count) {
+                val key = FFmpegNative.streamMetadataKeyAt(handle, index) ?: continue
+                put(key, FFmpegNative.streamMetadataValueAt(handle, index).orEmpty())
+            }
+        }
+
+    public fun metadata(key: String): String? = FFmpegNative.streamMetadataGet(handle, key)
+
+    public fun setMetadata(key: String, value: String?) {
+        AvError.check(FFmpegNative.streamMetadataSet(handle, key, value), "av_dict_set(stream)")
+    }
 }
 
 /** `AVSEEK_FLAG_*`. */
@@ -101,6 +124,26 @@ public class AvFormatContext private constructor(
 
     public val isOutput: Boolean get() = output
     public val isOpen: Boolean get() = handle != 0L
+
+    public fun setOption(name: String, value: String) {
+        AvError.check(FFmpegNative.optSet(handle, name, value), "av_opt_set($name)")
+    }
+
+    public fun option(name: String): String? = FFmpegNative.optGet(handle, name)
+
+    public fun setOption(name: String, value: Long) {
+        AvError.check(FFmpegNative.optSetInt(handle, name, value), "av_opt_set_int($name)")
+    }
+
+    public fun optionInt(name: String, fallback: Long = 0L): Long =
+        FFmpegNative.optGetInt(handle, name, fallback)
+
+    public fun setOption(name: String, value: Double) {
+        AvError.check(FFmpegNative.optSetDouble(handle, name, value), "av_opt_set_double($name)")
+    }
+
+    public fun optionDouble(name: String, fallback: Double = 0.0): Double =
+        FFmpegNative.optGetDouble(handle, name, fallback)
 
     public val formatName: String? get() = FFmpegNative.formatName(handle)
     public val startTime: Long get() = FFmpegNative.formatStartTime(handle)
@@ -148,6 +191,58 @@ public class AvFormatContext private constructor(
         )
     }
 
+    /** `avformat_seek_file`; seeks to a timestamp range. */
+    public fun seekFile(
+        streamIndex: Int,
+        minTimestamp: Long,
+        timestamp: Long,
+        maxTimestamp: Long,
+        flags: Int = AvSeekFlag.BACKWARD,
+    ) {
+        check(!output) { "seekFile() is only valid on an input context" }
+        AvError.check(
+            FFmpegNative.formatSeekFile(
+                handle,
+                streamIndex,
+                minTimestamp,
+                timestamp,
+                maxTimestamp,
+                flags,
+            ),
+            "avformat_seek_file",
+        )
+    }
+
+    /** `avformat_find_best_stream`. */
+    public fun findBestStream(
+        mediaType: Int,
+        wantedStream: Int = -1,
+        relatedStream: Int = -1,
+    ): AvStream? {
+        val index = FFmpegNative.formatFindBestStream(handle, mediaType, wantedStream, relatedStream)
+        return if (index < 0) null else streams.getOrNull(index)
+    }
+
+    /** `avformat_flush`. */
+    public fun flush() {
+        AvError.check(FFmpegNative.formatFlush(handle), "avformat_flush")
+    }
+
+    public fun metadata(): Map<String, String> =
+        buildMap {
+            val count = FFmpegNative.formatMetadataCount(handle)
+            for (index in 0 until count) {
+                val key = FFmpegNative.formatMetadataKeyAt(handle, index) ?: continue
+                put(key, FFmpegNative.formatMetadataValueAt(handle, index).orEmpty())
+            }
+        }
+
+    public fun metadata(key: String): String? = FFmpegNative.formatMetadataGet(handle, key)
+
+    public fun setMetadata(key: String, value: String?) {
+        AvError.check(FFmpegNative.formatMetadataSet(handle, key, value), "av_dict_set(format)")
+    }
+
     /** `avformat_write_header`; output only. */
     public fun writeHeader(options: AvDictionary? = null) {
         check(output) { "writeHeader() is only valid on an output context" }
@@ -166,6 +261,15 @@ public class AvFormatContext private constructor(
         AvError.check(
             FFmpegNative.outputWritePacket(handle, packet.handle),
             "av_interleaved_write_frame",
+        )
+    }
+
+    /** Writes a packet with `av_write_frame` (no interleaving). */
+    public fun writeFrame(packet: AvPacket) {
+        check(output) { "writeFrame() is only valid on an output context" }
+        AvError.check(
+            FFmpegNative.outputWriteFrame(handle, packet.handle),
+            "av_write_frame",
         )
     }
 
@@ -224,6 +328,32 @@ public class AvFormatContext private constructor(
         }
 
         /**
+         * Opens a demuxer using a caller-supplied [AvioContext] instead of a
+         * path or URL. [formatName] is an optional demuxer short name such as
+         * `mpegts` or `matroska`. The caller must close this format context
+         * before closing [avio].
+         */
+        public fun openInput(
+            avio: AvioContext,
+            formatName: String? = null,
+            options: AvDictionary? = null,
+        ): AvFormatContext {
+            if (!avio.isOpen) throw AvException("AvioContext is closed")
+            val handle = FFmpegNative.inputOpenAvio(
+                avio.handle,
+                formatName,
+                options?.handle ?: 0L,
+            )
+            if (handle == 0L) {
+                throw AvException(
+                    "avformat_open_input(avio, format='$formatName') failed",
+                    FFmpegNative.lastError(),
+                )
+            }
+            return AvFormatContext(handle, output = false)
+        }
+
+        /**
          * Allocates an output context and opens its IO. [formatName] is a
          * muxer short name such as `mp4`, `mpegts` or `matroska`.
          */
@@ -235,6 +365,27 @@ public class AvFormatContext private constructor(
             if (handle == 0L) {
                 throw AvException(
                     "avformat_alloc_output_context2('$formatName', '$filename') failed",
+                    FFmpegNative.lastError(),
+                )
+            }
+            return AvFormatContext(handle, output = true)
+        }
+
+        /**
+         * Creates a muxer using a caller-supplied output [AvioContext]
+         * instead of a filename. [formatName] is a muxer short name such as
+         * `mp4`, `mpegts` or `matroska`. The caller must close this format
+         * context before closing [avio].
+         */
+        public fun createOutput(
+            formatName: String,
+            avio: AvioContext,
+        ): AvFormatContext {
+            if (!avio.isOpen) throw AvException("AvioContext is closed")
+            val handle = FFmpegNative.outputOpenAvio(formatName, avio.handle)
+            if (handle == 0L) {
+                throw AvException(
+                    "avformat_alloc_output_context2('$formatName', avio) failed",
                     FFmpegNative.lastError(),
                 )
             }

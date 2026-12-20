@@ -35,6 +35,7 @@ public actual object FFmpegNative {
 
     public actual fun errorEagain(): Int = FFmpegJni.errorEagain()
     public actual fun errorEof(): Int = FFmpegJni.errorEof()
+    public actual fun errorEio(): Int = FFmpegJni.errorEio()
     public actual fun errorString(error: Int): String = FFmpegJni.errorString(error)
 
     public actual fun pixFmtName(format: Int): String? = FFmpegJni.pixFmtName(format)
@@ -109,6 +110,83 @@ public actual object FFmpegNative {
 
     public actual fun frameWritePlane(frame: Long, plane: Int, data: ByteArray): Int =
         FFmpegJni.frameWritePlane(frame, plane, data)
+
+    public actual fun bufferAlloc(size: Int): Long = FFmpegJni.bufferAlloc(size)
+    public actual fun bufferAllocZ(size: Int): Long = FFmpegJni.bufferAllocZ(size)
+    public actual fun bufferRef(ref: Long): Long = FFmpegJni.bufferRef(ref)
+    public actual fun bufferUnref(ref: Long): Unit = FFmpegJni.bufferUnref(ref)
+    public actual fun bufferIsWritable(ref: Long): Boolean = FFmpegJni.bufferIsWritable(ref)
+    public actual fun bufferMakeWritable(ref: Long): Long = FFmpegJni.bufferMakeWritable(ref)
+    public actual fun bufferSize(ref: Long): Int = FFmpegJni.bufferSize(ref)
+    public actual fun bufferCopyData(ref: Long, out: ByteArray): Int =
+        FFmpegJni.bufferCopyData(ref, out)
+
+    public actual fun bufferWriteData(ref: Long, data: ByteArray): Int =
+        FFmpegJni.bufferWriteData(ref, data)
+
+    public actual fun channelLayoutCreate(): Long = FFmpegJni.channelLayoutCreate()
+    public actual fun channelLayoutFree(layout: Long): Unit = FFmpegJni.channelLayoutFree(layout)
+    public actual fun channelLayoutDefault(layout: Long, channels: Int): Int =
+        FFmpegJni.channelLayoutDefault(layout, channels)
+
+    public actual fun channelLayoutFromString(layout: Long, value: String): Int =
+        FFmpegJni.channelLayoutFromString(layout, value)
+
+    public actual fun channelLayoutCopy(dst: Long, src: Long): Int =
+        FFmpegJni.channelLayoutCopy(dst, src)
+
+    public actual fun channelLayoutClone(src: Long): Long = FFmpegJni.channelLayoutClone(src)
+    public actual fun channelLayoutCompare(a: Long, b: Long): Int = FFmpegJni.channelLayoutCompare(a, b)
+    public actual fun channelLayoutChannels(layout: Long): Int = FFmpegJni.channelLayoutChannels(layout)
+    public actual fun channelLayoutIsValid(layout: Long): Boolean =
+        FFmpegJni.channelLayoutIsValid(layout)
+
+    public actual fun channelLayoutDescribe(layout: Long): String? =
+        FFmpegJni.channelLayoutDescribe(layout)
+
+    public actual fun channelLayoutChannelAt(layout: Long, index: Int): Int =
+        FFmpegJni.channelLayoutChannelAt(layout, index)
+
+    public actual fun channelLayoutIndexOf(layout: Long, channel: Int): Int =
+        FFmpegJni.channelLayoutIndexOf(layout, channel)
+
+    public actual fun imageBufferSize(format: Int, width: Int, height: Int, align: Int): Int =
+        FFmpegJni.imageBufferSize(format, width, height, align)
+
+    public actual fun imageCheckSize(width: Int, height: Int): Int =
+        FFmpegJni.imageCheckSize(width, height)
+
+    public actual fun imageLinesize(format: Int, width: Int, plane: Int): Int =
+        FFmpegJni.imageLinesize(format, width, plane)
+
+    public actual fun imageBitsPerPixel(format: Int): Int = FFmpegJni.imageBitsPerPixel(format)
+    public actual fun samplesBufferSize(channels: Int, nbSamples: Int, format: Int, align: Int): Int =
+        FFmpegJni.samplesBufferSize(channels, nbSamples, format, align)
+
+    public actual fun sampleFmtIsPlanar(format: Int): Boolean =
+        FFmpegJni.sampleFmtIsPlanar(format)
+
+    public actual fun getPackedSampleFmt(format: Int): Int = FFmpegJni.getPackedSampleFmt(format)
+    public actual fun getPlanarSampleFmt(format: Int): Int = FFmpegJni.getPlanarSampleFmt(format)
+
+    public actual fun optSet(obj: Long, name: String, value: String): Int =
+        FFmpegJni.optSet(obj, name, value)
+
+    public actual fun optGet(obj: Long, name: String): String? = FFmpegJni.optGet(obj, name)
+    public actual fun optSetInt(obj: Long, name: String, value: Long): Int =
+        FFmpegJni.optSetInt(obj, name, value)
+
+    public actual fun optGetInt(obj: Long, name: String, fallback: Long): Long =
+        FFmpegJni.optGetInt(obj, name, fallback)
+
+    public actual fun optSetDouble(obj: Long, name: String, value: Double): Int =
+        FFmpegJni.optSetDouble(obj, name, value)
+
+    public actual fun optGetDouble(obj: Long, name: String, fallback: Double): Double =
+        FFmpegJni.optGetDouble(obj, name, fallback)
+
+    public actual fun optSetDefaults(obj: Long): Unit = FFmpegJni.optSetDefaults(obj)
+    public actual fun optFree(obj: Long): Unit = FFmpegJni.optFree(obj)
 
     public actual fun avctxGetInt(ctx: Long, field: Int): Int = FFmpegJni.avctxGetInt(ctx, field)
     public actual fun avctxSetInt(ctx: Long, field: Int, value: Int): Int =
@@ -188,6 +266,53 @@ public actual object FFmpegNative {
         dstDen: Int,
     ): Unit = FFmpegJni.packetRescaleTs(packet, srcNum, srcDen, dstNum, dstDen)
 
+    public actual fun packetRef(dst: Long, src: Long): Int = FFmpegJni.packetRef(dst, src)
+    public actual fun packetCopyProps(dst: Long, src: Long): Int = FFmpegJni.packetCopyProps(dst, src)
+    public actual fun packetMoveRef(dst: Long, src: Long): Unit = FFmpegJni.packetMoveRef(dst, src)
+    public actual fun packetClone(src: Long): Long = FFmpegJni.packetClone(src)
+    public actual fun packetMakeRefcounted(packet: Long): Int =
+        FFmpegJni.packetMakeRefcounted(packet)
+
+    public actual fun packetMakeWritable(packet: Long): Int =
+        FFmpegJni.packetMakeWritable(packet)
+
+    public actual fun packetSetSideData(packet: Long, type: Int, data: ByteArray): Int =
+        FFmpegJni.packetSetSideData(packet, type, data)
+
+    public actual fun packetGetSideDataSize(packet: Long, type: Int): Int =
+        FFmpegJni.packetGetSideDataSize(packet, type)
+
+    public actual fun packetCopySideData(packet: Long, type: Int, out: ByteArray): Int =
+        FFmpegJni.packetCopySideData(packet, type, out)
+
+    public actual fun packetRemoveSideData(packet: Long, type: Int): Int =
+        FFmpegJni.packetRemoveSideData(packet, type)
+
+    public actual fun packetSideDataName(type: Int): String? = FFmpegJni.packetSideDataName(type)
+    public actual fun packetGetPos(packet: Long): Long = FFmpegJni.packetGetPos(packet)
+    public actual fun packetSetPos(packet: Long, pos: Long): Unit = FFmpegJni.packetSetPos(packet, pos)
+
+    public actual fun bsfFindByName(name: String): Long = FFmpegJni.bsfFindByName(name)
+    public actual fun bsfGetName(filter: Long): String? = FFmpegJni.bsfGetName(filter)
+    public actual fun bsfAlloc(filter: Long): Long = FFmpegJni.bsfAlloc(filter)
+    public actual fun bsfFree(ctx: Long): Unit = FFmpegJni.bsfFree(ctx)
+    public actual fun bsfInit(ctx: Long): Int = FFmpegJni.bsfInit(ctx)
+    public actual fun bsfSendPacket(ctx: Long, packet: Long): Int = FFmpegJni.bsfSendPacket(ctx, packet)
+    public actual fun bsfReceivePacket(ctx: Long, packet: Long): Int =
+        FFmpegJni.bsfReceivePacket(ctx, packet)
+
+    public actual fun bsfFlush(ctx: Long): Unit = FFmpegJni.bsfFlush(ctx)
+    public actual fun bsfSetCodecParameters(ctx: Long, par: Long): Int =
+        FFmpegJni.bsfSetCodecParameters(ctx, par)
+
+    public actual fun bsfGetCodecParameters(ctx: Long, output: Boolean): Long =
+        FFmpegJni.bsfGetCodecParameters(ctx, output)
+
+    public actual fun parserInit(codecId: Int): Long = FFmpegJni.parserInit(codecId)
+    public actual fun parserClose(parser: Long): Unit = FFmpegJni.parserClose(parser)
+    public actual fun parserParse(parser: Long, avctx: Long, data: ByteArray, out: ByteArray): Int =
+        FFmpegJni.parserParse(parser, avctx, data, out)
+
     public actual fun codecparAlloc(): Long = FFmpegJni.codecparAlloc()
     public actual fun codecparFree(par: Long): Unit = FFmpegJni.codecparFree(par)
     public actual fun codecparFromContext(par: Long, ctx: Long): Int =
@@ -234,6 +359,8 @@ public actual object FFmpegNative {
     public actual fun inputOpen(url: String, dict: Long): Long = FFmpegJni.inputOpen(url, dict)
     public actual fun inputOpenFormat(url: String, formatName: String, dict: Long): Long =
         FFmpegJni.inputOpenFormat(url, formatName, dict)
+    public actual fun inputOpenAvio(avio: Long, formatName: String?, dict: Long): Long =
+        FFmpegJni.inputOpenAvio(avio, formatName, dict)
     public actual fun inputFindStreamInfo(ctx: Long, dict: Long): Int =
         FFmpegJni.inputFindStreamInfo(ctx, dict)
 
@@ -254,6 +381,8 @@ public actual object FFmpegNative {
 
     public actual fun outputOpen(formatName: String, filename: String): Long =
         FFmpegJni.outputOpen(formatName, filename)
+    public actual fun outputOpenAvio(formatName: String, avio: Long): Long =
+        FFmpegJni.outputOpenAvio(formatName, avio)
 
     public actual fun outputWriteHeader(ctx: Long, dict: Long): Int =
         FFmpegJni.outputWriteHeader(ctx, dict)
@@ -280,6 +409,89 @@ public actual object FFmpegNative {
     public actual fun streamSetCodecpar(stream: Long, par: Long): Int =
         FFmpegJni.streamSetCodecpar(stream, par)
 
+    public actual fun avioAlloc(
+        bufferSize: Int,
+        writeFlag: Boolean,
+        read: AvioReadHandler?,
+        write: AvioWriteHandler?,
+        seek: AvioSeekHandler?,
+    ): Long = FFmpegJni.avioAlloc(bufferSize, writeFlag, read, write, seek)
+    public actual fun avioFree(avio: Long): Unit = FFmpegJni.avioFree(avio)
+    public actual fun avioFlush(avio: Long): Unit = FFmpegJni.avioFlush(avio)
+    public actual fun avioOpen(url: String, flags: Int, dict: Long): Long =
+        FFmpegJni.avioOpen(url, flags, dict)
+
+    public actual fun avioClose(avio: Long): Unit = FFmpegJni.avioClose(avio)
+    public actual fun avioRead(avio: Long, out: ByteArray): Int = FFmpegJni.avioRead(avio, out)
+    public actual fun avioWrite(avio: Long, data: ByteArray): Int = FFmpegJni.avioWrite(avio, data)
+    public actual fun avioSeek(avio: Long, offset: Long, whence: Int): Long =
+        FFmpegJni.avioSeek(avio, offset, whence)
+
+    public actual fun avioTell(avio: Long): Long = FFmpegJni.avioTell(avio)
+    public actual fun avioSize(avio: Long): Long = FFmpegJni.avioSize(avio)
+    public actual fun avioFeof(avio: Long): Boolean = FFmpegJni.avioFeof(avio)
+    public actual fun avioError(avio: Long): Int = FFmpegJni.avioError(avio)
+    public actual fun avioOpenDynBuf(): Long = FFmpegJni.avioOpenDynBuf()
+    public actual fun avioCloseDynBuf(avio: Long): Long = FFmpegJni.avioCloseDynBuf(avio)
+    public actual fun avioDynBufSize(buf: Long): Int = FFmpegJni.avioDynBufSize(buf)
+    public actual fun avioDynBufCopy(buf: Long, out: ByteArray): Int =
+        FFmpegJni.avioDynBufCopy(buf, out)
+
+    public actual fun avioDynBufFree(buf: Long): Unit = FFmpegJni.avioDynBufFree(buf)
+    public actual fun formatNetworkInit(): Int = FFmpegJni.formatNetworkInit()
+    public actual fun formatNetworkDeinit(): Unit = FFmpegJni.formatNetworkDeinit()
+    public actual fun formatSeekFile(
+        ctx: Long,
+        streamIndex: Int,
+        minTs: Long,
+        ts: Long,
+        maxTs: Long,
+        flags: Int,
+    ): Int = FFmpegJni.formatSeekFile(ctx, streamIndex, minTs, ts, maxTs, flags)
+
+    public actual fun outputWriteFrame(ctx: Long, packet: Long): Int =
+        FFmpegJni.outputWriteFrame(ctx, packet)
+
+    public actual fun formatFindBestStream(ctx: Long, type: Int, wanted: Int, related: Int): Int =
+        FFmpegJni.formatFindBestStream(ctx, type, wanted, related)
+
+    public actual fun formatFlush(ctx: Long): Int = FFmpegJni.formatFlush(ctx)
+    public actual fun formatMetadataCount(ctx: Long): Int = FFmpegJni.formatMetadataCount(ctx)
+    public actual fun formatMetadataKeyAt(ctx: Long, index: Int): String? =
+        FFmpegJni.formatMetadataKeyAt(ctx, index)
+
+    public actual fun formatMetadataValueAt(ctx: Long, index: Int): String? =
+        FFmpegJni.formatMetadataValueAt(ctx, index)
+
+    public actual fun formatMetadataGet(ctx: Long, key: String): String? =
+        FFmpegJni.formatMetadataGet(ctx, key)
+
+    public actual fun formatMetadataSet(ctx: Long, key: String, value: String?): Int =
+        FFmpegJni.formatMetadataSet(ctx, key, value)
+
+    public actual fun streamMetadataCount(stream: Long): Int = FFmpegJni.streamMetadataCount(stream)
+    public actual fun streamMetadataKeyAt(stream: Long, index: Int): String? =
+        FFmpegJni.streamMetadataKeyAt(stream, index)
+
+    public actual fun streamMetadataValueAt(stream: Long, index: Int): String? =
+        FFmpegJni.streamMetadataValueAt(stream, index)
+
+    public actual fun streamMetadataGet(stream: Long, key: String): String? =
+        FFmpegJni.streamMetadataGet(stream, key)
+
+    public actual fun streamMetadataSet(stream: Long, key: String, value: String?): Int =
+        FFmpegJni.streamMetadataSet(stream, key, value)
+
+    public actual fun filterFindByName(name: String): Long = FFmpegJni.filterFindByName(name)
+    public actual fun filterName(filter: Long): String? = FFmpegJni.filterName(filter)
+    public actual fun filterDescription(filter: Long): String? =
+        FFmpegJni.filterDescription(filter)
+
+    public actual fun filterCount(): Int = FFmpegJni.filterCount()
+    public actual fun filterNameAt(index: Int): String? = FFmpegJni.filterNameAt(index)
+    public actual fun filterDescriptionAt(index: Int): String? =
+        FFmpegJni.filterDescriptionAt(index)
+
     public actual fun graphAlloc(): Long = FFmpegJni.graphAlloc()
     public actual fun graphFree(graph: Long): Unit = FFmpegJni.graphFree(graph)
     public actual fun graphCreateFilter(
@@ -293,11 +505,54 @@ public actual object FFmpegNative {
         FFmpegJni.graphLink(src, srcPad, dst, dstPad)
 
     public actual fun graphConfig(graph: Long): Int = FFmpegJni.graphConfig(graph)
+    public actual fun graphParse(graph: Long, filters: String): Int =
+        FFmpegJni.graphParse(graph, filters)
+
+    public actual fun graphGetFilter(graph: Long, name: String): Long =
+        FFmpegJni.graphGetFilter(graph, name)
+
+    public actual fun graphDump(graph: Long): String? = FFmpegJni.graphDump(graph)
+    public actual fun graphSegmentParse(graph: Long, filters: String): Long =
+        FFmpegJni.graphSegmentParse(graph, filters)
+
+    public actual fun graphSegmentCreateFilters(segment: Long): Int =
+        FFmpegJni.graphSegmentCreateFilters(segment)
+
+    public actual fun graphSegmentApplyOpts(segment: Long): Int =
+        FFmpegJni.graphSegmentApplyOpts(segment)
+
+    public actual fun graphSegmentInit(segment: Long): Int = FFmpegJni.graphSegmentInit(segment)
+    public actual fun graphSegmentLink(segment: Long): Int = FFmpegJni.graphSegmentLink(segment)
+    public actual fun graphSegmentApply(segment: Long): Int = FFmpegJni.graphSegmentApply(segment)
+    public actual fun graphSegmentFree(segment: Long): Unit = FFmpegJni.graphSegmentFree(segment)
     public actual fun buffersrcAddFrame(src: Long, frame: Long): Int =
         FFmpegJni.buffersrcAddFrame(src, frame)
 
+    public actual fun buffersrcAddFrameFlags(src: Long, frame: Long, flags: Int): Int =
+        FFmpegJni.buffersrcAddFrameFlags(src, frame, flags)
+
     public actual fun buffersinkGetFrame(sink: Long, frame: Long): Int =
         FFmpegJni.buffersinkGetFrame(sink, frame)
+
+    public actual fun buffersinkGetFrameFlags(sink: Long, frame: Long, flags: Int): Int =
+        FFmpegJni.buffersinkGetFrameFlags(sink, frame, flags)
+
+    public actual fun buffersinkGetSamples(sink: Long, frame: Long, nbSamples: Int): Int =
+        FFmpegJni.buffersinkGetSamples(sink, frame, nbSamples)
+
+    public actual fun buffersinkMediaType(sink: Long): Int = FFmpegJni.buffersinkMediaType(sink)
+    public actual fun buffersinkFormat(sink: Long): Int = FFmpegJni.buffersinkFormat(sink)
+    public actual fun buffersinkTimeBase(sink: Long): Long = FFmpegJni.buffersinkTimeBase(sink)
+    public actual fun buffersinkFrameRate(sink: Long): Long = FFmpegJni.buffersinkFrameRate(sink)
+    public actual fun buffersinkWidth(sink: Long): Int = FFmpegJni.buffersinkWidth(sink)
+    public actual fun buffersinkHeight(sink: Long): Int = FFmpegJni.buffersinkHeight(sink)
+    public actual fun buffersinkSampleRate(sink: Long): Int = FFmpegJni.buffersinkSampleRate(sink)
+    public actual fun buffersinkChannels(sink: Long): Int = FFmpegJni.buffersinkChannels(sink)
+    public actual fun buffersinkSampleAspectRatio(sink: Long): Long =
+        FFmpegJni.buffersinkSampleAspectRatio(sink)
+
+    public actual fun buffersinkGetChLayout(sink: Long): Long =
+        FFmpegJni.buffersinkGetChLayout(sink)
 
     public actual fun swsGetContext(
         srcWidth: Int,
@@ -321,6 +576,59 @@ public actual object FFmpegNative {
     public actual fun swsScaleFrame(ctx: Long, dst: Long, src: Long): Int =
         FFmpegJni.swsScaleFrame(ctx, dst, src)
 
+    public actual fun swsScaleRaw(ctx: Long, dst: Long, src: Long): Int =
+        FFmpegJni.swsScaleRaw(ctx, dst, src)
+
+    public actual fun swsFrameStart(ctx: Long, dst: Long, src: Long): Int =
+        FFmpegJni.swsFrameStart(ctx, dst, src)
+
+    public actual fun swsFrameSetup(ctx: Long, dst: Long, src: Long): Int =
+        FFmpegJni.swsFrameSetup(ctx, dst, src)
+
+    public actual fun swsFrameEnd(ctx: Long): Unit = FFmpegJni.swsFrameEnd(ctx)
+    public actual fun swsSendSlice(ctx: Long, start: Int, height: Int): Int =
+        FFmpegJni.swsSendSlice(ctx, start, height)
+
+    public actual fun swsReceiveSlice(ctx: Long, start: Int, height: Int): Int =
+        FFmpegJni.swsReceiveSlice(ctx, start, height)
+
+    public actual fun swsReceiveSliceAlignment(ctx: Long): Int =
+        FFmpegJni.swsReceiveSliceAlignment(ctx)
+
+    public actual fun swsIsSupportedInput(format: Int): Int = FFmpegJni.swsIsSupportedInput(format)
+    public actual fun swsIsSupportedOutput(format: Int): Int =
+        FFmpegJni.swsIsSupportedOutput(format)
+
+    public actual fun swsIsSupportedEndianness(format: Int): Int =
+        FFmpegJni.swsIsSupportedEndianness(format)
+
+    public actual fun swsTestFormat(format: Int, output: Int): Int =
+        FFmpegJni.swsTestFormat(format, output)
+
+    public actual fun swsTestColorspace(colorspace: Int, output: Int): Int =
+        FFmpegJni.swsTestColorspace(colorspace, output)
+
+    public actual fun swsTestPrimaries(primaries: Int, output: Int): Int =
+        FFmpegJni.swsTestPrimaries(primaries, output)
+
+    public actual fun swsTestTransfer(transfer: Int, output: Int): Int =
+        FFmpegJni.swsTestTransfer(transfer, output)
+
+    public actual fun swsTestFrame(frame: Long, output: Int): Int =
+        FFmpegJni.swsTestFrame(frame, output)
+
+    public actual fun swsGetColorspace(ctx: Long, out: ByteArray): Int =
+        FFmpegJni.swsGetColorspace(ctx, out)
+
+    public actual fun swsSetColorspace(
+        ctx: Long,
+        srcRange: Int,
+        dstRange: Int,
+        brightness: Int,
+        contrast: Int,
+        saturation: Int,
+    ): Int = FFmpegJni.swsSetColorspace(ctx, srcRange, dstRange, brightness, contrast, saturation)
+
     public actual fun swrAllocSetOpts(
         outSampleRate: Int,
         outFormat: Int,
@@ -337,14 +645,89 @@ public actual object FFmpegNative {
         inChannels,
     )
 
+    public actual fun swrAllocSetOpts2(
+        outLayout: Long,
+        outFormat: Int,
+        outSampleRate: Int,
+        inLayout: Long,
+        inFormat: Int,
+        inSampleRate: Int,
+    ): Long = FFmpegJni.swrAllocSetOpts2(
+        outLayout,
+        outFormat,
+        outSampleRate,
+        inLayout,
+        inFormat,
+        inSampleRate,
+    )
+
     public actual fun swrInit(ctx: Long): Int = FFmpegJni.swrInit(ctx)
+    public actual fun swrIsInitialized(ctx: Long): Boolean = FFmpegJni.swrIsInitialized(ctx)
+    public actual fun swrClose(ctx: Long): Unit = FFmpegJni.swrClose(ctx)
+    public actual fun swrConvert(
+        ctx: Long,
+        outFrame: Long,
+        outCount: Int,
+        inFrame: Long,
+        inCount: Int,
+    ): Int = FFmpegJni.swrConvert(ctx, outFrame, outCount, inFrame, inCount)
+
     public actual fun swrConvertFrame(ctx: Long, out: Long, input: Long): Int =
         FFmpegJni.swrConvertFrame(ctx, out, input)
 
     public actual fun swrOutSamples(ctx: Long, inSamples: Int): Int =
         FFmpegJni.swrOutSamples(ctx, inSamples)
 
+    public actual fun swrGetDelay(ctx: Long, base: Long): Long = FFmpegJni.swrGetDelay(ctx, base)
+    public actual fun swrSetCompensation(ctx: Long, sampleDelta: Int, compensationDistance: Int): Int =
+        FFmpegJni.swrSetCompensation(ctx, sampleDelta, compensationDistance)
+
+    public actual fun swrSetChannelMapping(ctx: Long, map: ByteArray, count: Int): Int =
+        FFmpegJni.swrSetChannelMapping(ctx, map, count)
+
+    public actual fun swrDropOutput(ctx: Long, count: Int): Int =
+        FFmpegJni.swrDropOutput(ctx, count)
+
+    public actual fun swrInjectSilence(ctx: Long, count: Int): Int =
+        FFmpegJni.swrInjectSilence(ctx, count)
+
+    public actual fun swrNextPts(ctx: Long, pts: Long): Long = FFmpegJni.swrNextPts(ctx, pts)
+    public actual fun swrConfigFrame(ctx: Long, outFrame: Long, inFrame: Long): Int =
+        FFmpegJni.swrConfigFrame(ctx, outFrame, inFrame)
+
     public actual fun swrFree(ctx: Long): Unit = FFmpegJni.swrFree(ctx)
 
     public actual fun deviceRegisterAll(): Unit = FFmpegJni.deviceRegisterAll()
+    public actual fun deviceListInputSources(device: Long, deviceName: String?, dict: Long): Long =
+        FFmpegJni.deviceListInputSources(device, deviceName, dict)
+
+    public actual fun deviceListOutputSinks(device: Long, deviceName: String?, dict: Long): Long =
+        FFmpegJni.deviceListOutputSinks(device, deviceName, dict)
+
+    public actual fun deviceListDevices(formatCtx: Long): Long =
+        FFmpegJni.deviceListDevices(formatCtx)
+
+    public actual fun deviceListFree(list: Long): Unit = FFmpegJni.deviceListFree(list)
+    public actual fun deviceListCount(list: Long): Int = FFmpegJni.deviceListCount(list)
+    public actual fun deviceListDefault(list: Long): Int = FFmpegJni.deviceListDefault(list)
+    public actual fun deviceListName(list: Long, index: Int): String? =
+        FFmpegJni.deviceListName(list, index)
+
+    public actual fun deviceListDescription(list: Long, index: Int): String? =
+        FFmpegJni.deviceListDescription(list, index)
+
+    public actual fun deviceListMediaTypeCount(list: Long, index: Int): Int =
+        FFmpegJni.deviceListMediaTypeCount(list, index)
+
+    public actual fun deviceListMediaTypeAt(list: Long, index: Int, mediaIndex: Int): Int =
+        FFmpegJni.deviceListMediaTypeAt(list, index, mediaIndex)
+
+    public actual fun deviceAppToDevControlMessage(ctx: Long, type: Int, data: ByteArray): Int =
+        FFmpegJni.deviceAppToDevControlMessage(ctx, type, data)
+
+    public actual fun deviceDevToAppControlMessage(ctx: Long, type: Int, data: ByteArray): Int =
+        FFmpegJni.deviceDevToAppControlMessage(ctx, type, data)
+
+    public actual fun deviceConfiguration(): String? = FFmpegJni.deviceConfiguration()
+    public actual fun deviceLicense(): String? = FFmpegJni.deviceLicense()
 }

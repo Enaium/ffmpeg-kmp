@@ -11,7 +11,9 @@
  */
 
 #include <jni.h>
+#include <stdbool.h>
 #include <stdint.h>
+#include <stdlib.h>
 
 #include "ffmpeg_kmp.h"
 
@@ -30,6 +32,139 @@ static void release_utf(JNIEnv *env, jstring value, const char *chars) {
 
 static jstring new_string(JNIEnv *env, const char *value) {
     return value ? (*env)->NewStringUTF(env, value) : NULL;
+}
+
+/* ==================== Custom AVIO callbacks ==================== */
+
+typedef struct fk_avio_jni {
+    JavaVM *vm;
+    jobject read;
+    jmethodID read_method;
+    jobject write;
+    jmethodID write_method;
+    jobject seek;
+    jmethodID seek_method;
+} fk_avio_jni;
+
+static JNIEnv *fk_jni_env(fk_avio_jni *state, int *attached) {
+    *attached = 0;
+    if (!state || !state->vm) return NULL;
+    JNIEnv *env = NULL;
+    jint result = (*state->vm)->GetEnv(state->vm, (void **)&env, JNI_VERSION_1_6);
+    if (result == JNI_EDETACHED) {
+#ifdef __ANDROID__
+        if ((*state->vm)->AttachCurrentThread(state->vm, &env, NULL) != JNI_OK) {
+#else
+        if ((*state->vm)->AttachCurrentThread(state->vm, (void **)&env, NULL) != JNI_OK) {
+#endif
+            return NULL;
+        }
+        *attached = 1;
+    } else if (result != JNI_OK) {
+        return NULL;
+    }
+    return env;
+}
+
+static int fk_jni_avio_read(void *opaque, uint8_t *buf, int buf_size) {
+    fk_avio_jni *state = opaque;
+    if (!state || !state->read || !buf || buf_size < 0) return fk_error_eio();
+    int attached = 0;
+    JNIEnv *env = fk_jni_env(state, &attached);
+    if (!env) return fk_error_eio();
+    jbyteArray array = (*env)->NewByteArray(env, buf_size);
+    if (!array) {
+        if (attached) (*state->vm)->DetachCurrentThread(state->vm);
+        return fk_error_eio();
+    }
+    int result = (int)(*env)->CallIntMethod(env, state->read, state->read_method, array);
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        result = fk_error_eio();
+    } else if (result > 0) {
+        if (result > buf_size) result = buf_size;
+        (*env)->GetByteArrayRegion(env, array, 0, result, (jbyte *)buf);
+        if ((*env)->ExceptionCheck(env)) {
+            (*env)->ExceptionClear(env);
+            result = fk_error_eio();
+        }
+    }
+    (*env)->DeleteLocalRef(env, array);
+    if (attached) (*state->vm)->DetachCurrentThread(state->vm);
+    return result;
+}
+
+static int fk_jni_avio_write(void *opaque, const uint8_t *buf, int buf_size) {
+    fk_avio_jni *state = opaque;
+    if (!state || !state->write || !buf || buf_size < 0) return fk_error_eio();
+    int attached = 0;
+    JNIEnv *env = fk_jni_env(state, &attached);
+    if (!env) return fk_error_eio();
+    jbyteArray array = (*env)->NewByteArray(env, buf_size);
+    if (!array) {
+        if (attached) (*state->vm)->DetachCurrentThread(state->vm);
+        return fk_error_eio();
+    }
+    (*env)->SetByteArrayRegion(env, array, 0, buf_size, (const jbyte *)buf);
+    int result = (int)(*env)->CallIntMethod(env, state->write, state->write_method, array);
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        result = fk_error_eio();
+    }
+    (*env)->DeleteLocalRef(env, array);
+    if (attached) (*state->vm)->DetachCurrentThread(state->vm);
+    return result;
+}
+
+static fk_i64 fk_jni_avio_seek(void *opaque, fk_i64 offset, int whence) {
+    fk_avio_jni *state = opaque;
+    if (!state || !state->seek) return fk_error_eio();
+    int attached = 0;
+    JNIEnv *env = fk_jni_env(state, &attached);
+    if (!env) return fk_error_eio();
+    jlong result = (*env)->CallLongMethod(
+        env,
+        state->seek,
+        state->seek_method,
+        (jlong)offset,
+        (jint)whence);
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        result = fk_error_eio();
+    }
+    if (attached) (*state->vm)->DetachCurrentThread(state->vm);
+    return (fk_i64)result;
+}
+
+static bool fk_jni_cache_callback(
+    JNIEnv *env,
+    jobject callback,
+    const char *name,
+    const char *signature,
+    jobject *global,
+    jmethodID *method) {
+    if (!callback) return true;
+    jclass cls = (*env)->GetObjectClass(env, callback);
+    if (!cls) return false;
+    jmethodID id = (*env)->GetMethodID(env, cls, name, signature);
+    (*env)->DeleteLocalRef(env, cls);
+    if (!id) {
+        (*env)->ExceptionClear(env);
+        return false;
+    }
+    jobject ref = (*env)->NewGlobalRef(env, callback);
+    if (!ref) return false;
+    *global = ref;
+    *method = id;
+    return true;
+}
+
+static void fk_jni_release_avio(JNIEnv *env, fk_avio_jni *state) {
+    if (!state) return;
+    if (state->read) (*env)->DeleteGlobalRef(env, state->read);
+    if (state->write) (*env)->DeleteGlobalRef(env, state->write);
+    if (state->seek) (*env)->DeleteGlobalRef(env, state->seek);
+    free(state);
 }
 
 /* ==================== Versions ==================== */
@@ -128,6 +263,12 @@ JNIEXPORT jint JNICALL JNI_FN(errorEof)(JNIEnv *env, jobject self) {
     (void)env;
     (void)self;
     return fk_error_eof();
+}
+
+JNIEXPORT jint JNICALL JNI_FN(errorEio)(JNIEnv *env, jobject self) {
+    (void)env;
+    (void)self;
+    return fk_error_eio();
 }
 
 JNIEXPORT jstring JNICALL JNI_FN(errorString)(JNIEnv *env, jobject self, jint error) {
@@ -392,6 +533,268 @@ JNIEXPORT jint JNICALL JNI_FN(frameWritePlane)(JNIEnv *env, jobject self, jlong 
     int result = fk_frame_write_plane(from_handle(frame), plane, (const uint8_t *)bytes, size);
     (*env)->ReleaseByteArrayElements(env, data, bytes, JNI_ABORT);
     return result;
+}
+
+JNIEXPORT jlong JNICALL JNI_FN(bufferAlloc)(JNIEnv *env, jobject self, jint size) {
+    (void)env;
+    (void)self;
+    return to_handle(fk_buffer_alloc(size));
+}
+
+JNIEXPORT jlong JNICALL JNI_FN(bufferAllocZ)(JNIEnv *env, jobject self, jint size) {
+    (void)env;
+    (void)self;
+    return to_handle(fk_buffer_allocz(size));
+}
+
+JNIEXPORT jlong JNICALL JNI_FN(bufferRef)(JNIEnv *env, jobject self, jlong ref) {
+    (void)env;
+    (void)self;
+    return to_handle(fk_buffer_ref(from_handle(ref)));
+}
+
+JNIEXPORT void JNICALL JNI_FN(bufferUnref)(JNIEnv *env, jobject self, jlong ref) {
+    (void)env;
+    (void)self;
+    fk_buffer_unref(from_handle(ref));
+}
+
+JNIEXPORT jboolean JNICALL JNI_FN(bufferIsWritable)(JNIEnv *env, jobject self, jlong ref) {
+    (void)env;
+    (void)self;
+    return fk_buffer_is_writable(from_handle(ref)) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jlong JNICALL JNI_FN(bufferMakeWritable)(JNIEnv *env, jobject self, jlong ref) {
+    (void)env;
+    (void)self;
+    return to_handle(fk_buffer_make_writable(from_handle(ref)));
+}
+
+JNIEXPORT jint JNICALL JNI_FN(bufferSize)(JNIEnv *env, jobject self, jlong ref) {
+    (void)env;
+    (void)self;
+    return fk_buffer_get_size(from_handle(ref));
+}
+
+JNIEXPORT jint JNICALL JNI_FN(bufferCopyData)(JNIEnv *env, jobject self, jlong ref,
+                                                jbyteArray out) {
+    (void)self;
+    if (!out) return fk_error_eagain();
+    jsize size = (*env)->GetArrayLength(env, out);
+    jbyte *bytes = (*env)->GetByteArrayElements(env, out, NULL);
+    if (!bytes && size > 0) return fk_error_eagain();
+    int result = fk_buffer_copy_data(from_handle(ref), (uint8_t *)bytes, size);
+    (*env)->ReleaseByteArrayElements(env, out, bytes, 0);
+    return result;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(bufferWriteData)(JNIEnv *env, jobject self, jlong ref,
+                                                jbyteArray data) {
+    (void)self;
+    if (!data) return fk_error_eagain();
+    jsize size = (*env)->GetArrayLength(env, data);
+    jbyte *bytes = (*env)->GetByteArrayElements(env, data, NULL);
+    if (!bytes && size > 0) return fk_error_eagain();
+    int result = fk_buffer_write_data(from_handle(ref), (const uint8_t *)bytes, size);
+    (*env)->ReleaseByteArrayElements(env, data, bytes, JNI_ABORT);
+    return result;
+}
+
+JNIEXPORT jlong JNICALL JNI_FN(channelLayoutCreate)(JNIEnv *env, jobject self) {
+    (void)env;
+    (void)self;
+    return to_handle(fk_channel_layout_create());
+}
+
+JNIEXPORT void JNICALL JNI_FN(channelLayoutFree)(JNIEnv *env, jobject self, jlong layout) {
+    (void)env;
+    (void)self;
+    fk_channel_layout_free(from_handle(layout));
+}
+
+JNIEXPORT jint JNICALL JNI_FN(channelLayoutDefault)(JNIEnv *env, jobject self, jlong layout,
+                                                      jint channels) {
+    (void)env;
+    (void)self;
+    return fk_channel_layout_default(from_handle(layout), channels);
+}
+
+JNIEXPORT jint JNICALL JNI_FN(channelLayoutFromString)(JNIEnv *env, jobject self, jlong layout,
+                                                        jstring value) {
+    (void)self;
+    const char *chars = get_utf(env, value);
+    int result = fk_channel_layout_from_string(from_handle(layout), chars);
+    release_utf(env, value, chars);
+    return result;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(channelLayoutCopy)(JNIEnv *env, jobject self, jlong dst, jlong src) {
+    (void)env;
+    (void)self;
+    return fk_channel_layout_copy(from_handle(dst), from_handle(src));
+}
+
+JNIEXPORT jlong JNICALL JNI_FN(channelLayoutClone)(JNIEnv *env, jobject self, jlong src) {
+    (void)env;
+    (void)self;
+    return to_handle(fk_channel_layout_clone(from_handle(src)));
+}
+
+JNIEXPORT jint JNICALL JNI_FN(channelLayoutCompare)(JNIEnv *env, jobject self, jlong a, jlong b) {
+    (void)env;
+    (void)self;
+    return fk_channel_layout_compare(from_handle(a), from_handle(b));
+}
+
+JNIEXPORT jint JNICALL JNI_FN(channelLayoutChannels)(JNIEnv *env, jobject self, jlong layout) {
+    (void)env;
+    (void)self;
+    return fk_channel_layout_get_channels(from_handle(layout));
+}
+
+JNIEXPORT jboolean JNICALL JNI_FN(channelLayoutIsValid)(JNIEnv *env, jobject self, jlong layout) {
+    (void)env;
+    (void)self;
+    return fk_channel_layout_is_valid(from_handle(layout)) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jstring JNICALL JNI_FN(channelLayoutDescribe)(JNIEnv *env, jobject self, jlong layout) {
+    (void)self;
+    return new_string(env, fk_channel_layout_describe(from_handle(layout)));
+}
+
+JNIEXPORT jint JNICALL JNI_FN(channelLayoutChannelAt)(JNIEnv *env, jobject self, jlong layout,
+                                                       jint index) {
+    (void)env;
+    (void)self;
+    return fk_channel_layout_channel_at(from_handle(layout), index);
+}
+
+JNIEXPORT jint JNICALL JNI_FN(channelLayoutIndexOf)(JNIEnv *env, jobject self, jlong layout,
+                                                     jint channel) {
+    (void)env;
+    (void)self;
+    return fk_channel_layout_index_of_channel(from_handle(layout), channel);
+}
+
+JNIEXPORT jint JNICALL JNI_FN(imageBufferSize)(JNIEnv *env, jobject self, jint format, jint width,
+                                                jint height, jint align) {
+    (void)env;
+    (void)self;
+    return fk_image_get_buffer_size(format, width, height, align);
+}
+
+JNIEXPORT jint JNICALL JNI_FN(imageCheckSize)(JNIEnv *env, jobject self, jint width, jint height) {
+    (void)env;
+    (void)self;
+    return fk_image_check_size(width, height);
+}
+
+JNIEXPORT jint JNICALL JNI_FN(imageLinesize)(JNIEnv *env, jobject self, jint format, jint width,
+                                              jint plane) {
+    (void)env;
+    (void)self;
+    return fk_image_get_linesize(format, width, plane);
+}
+
+JNIEXPORT jint JNICALL JNI_FN(imageBitsPerPixel)(JNIEnv *env, jobject self, jint format) {
+    (void)env;
+    (void)self;
+    return fk_image_get_bits_per_pixel(format);
+}
+
+JNIEXPORT jint JNICALL JNI_FN(samplesBufferSize)(JNIEnv *env, jobject self, jint channels,
+                                                  jint nbSamples, jint format, jint align) {
+    (void)env;
+    (void)self;
+    return fk_samples_get_buffer_size(channels, nbSamples, format, align);
+}
+
+JNIEXPORT jboolean JNICALL JNI_FN(sampleFmtIsPlanar)(JNIEnv *env, jobject self, jint format) {
+    (void)env;
+    (void)self;
+    return fk_sample_fmt_is_planar(format) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(getPackedSampleFmt)(JNIEnv *env, jobject self, jint format) {
+    (void)env;
+    (void)self;
+    return fk_get_packed_sample_fmt(format);
+}
+
+JNIEXPORT jint JNICALL JNI_FN(getPlanarSampleFmt)(JNIEnv *env, jobject self, jint format) {
+    (void)env;
+    (void)self;
+    return fk_get_planar_sample_fmt(format);
+}
+
+JNIEXPORT jint JNICALL JNI_FN(optSet)(JNIEnv *env, jobject self, jlong obj, jstring name,
+                                       jstring value) {
+    (void)self;
+    const char *name_chars = get_utf(env, name);
+    const char *value_chars = get_utf(env, value);
+    int result = fk_opt_set(from_handle(obj), name_chars, value_chars);
+    release_utf(env, value, value_chars);
+    release_utf(env, name, name_chars);
+    return result;
+}
+
+JNIEXPORT jstring JNICALL JNI_FN(optGet)(JNIEnv *env, jobject self, jlong obj, jstring name) {
+    (void)self;
+    const char *name_chars = get_utf(env, name);
+    const char *value = fk_opt_get(from_handle(obj), name_chars);
+    jstring result = new_string(env, value);
+    release_utf(env, name, name_chars);
+    return result;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(optSetInt)(JNIEnv *env, jobject self, jlong obj, jstring name,
+                                          jlong value) {
+    (void)self;
+    const char *name_chars = get_utf(env, name);
+    int result = fk_opt_set_int(from_handle(obj), name_chars, value);
+    release_utf(env, name, name_chars);
+    return result;
+}
+
+JNIEXPORT jlong JNICALL JNI_FN(optGetInt)(JNIEnv *env, jobject self, jlong obj, jstring name,
+                                           jlong fallback) {
+    (void)self;
+    const char *name_chars = get_utf(env, name);
+    jlong result = (jlong)fk_opt_get_int(from_handle(obj), name_chars, fallback);
+    release_utf(env, name, name_chars);
+    return result;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(optSetDouble)(JNIEnv *env, jobject self, jlong obj, jstring name,
+                                             jdouble value) {
+    (void)self;
+    const char *name_chars = get_utf(env, name);
+    int result = fk_opt_set_double(from_handle(obj), name_chars, value);
+    release_utf(env, name, name_chars);
+    return result;
+}
+
+JNIEXPORT jdouble JNICALL JNI_FN(optGetDouble)(JNIEnv *env, jobject self, jlong obj, jstring name,
+                                                jdouble fallback) {
+    (void)self;
+    const char *name_chars = get_utf(env, name);
+    jdouble result = fk_opt_get_double(from_handle(obj), name_chars, fallback);
+    release_utf(env, name, name_chars);
+    return result;
+}
+
+JNIEXPORT void JNICALL JNI_FN(optSetDefaults)(JNIEnv *env, jobject self, jlong obj) {
+    (void)env;
+    (void)self;
+    fk_opt_set_defaults(from_handle(obj));
+}
+
+JNIEXPORT void JNICALL JNI_FN(optFree)(JNIEnv *env, jobject self, jlong obj) {
+    (void)env;
+    (void)self;
+    fk_opt_free(from_handle(obj));
 }
 
 /* ==================== libavcodec ==================== */
@@ -663,6 +1066,199 @@ JNIEXPORT void JNICALL JNI_FN(packetRescaleTs)(JNIEnv *env, jobject self, jlong 
     fk_packet_rescale_ts(from_handle(packet), srcNum, srcDen, dstNum, dstDen);
 }
 
+JNIEXPORT jint JNICALL JNI_FN(packetRef)(JNIEnv *env, jobject self, jlong dst, jlong src) {
+    (void)env;
+    (void)self;
+    return fk_packet_ref(from_handle(dst), from_handle(src));
+}
+
+JNIEXPORT jint JNICALL JNI_FN(packetCopyProps)(JNIEnv *env, jobject self, jlong dst, jlong src) {
+    (void)env;
+    (void)self;
+    return fk_packet_copy_props(from_handle(dst), from_handle(src));
+}
+
+JNIEXPORT void JNICALL JNI_FN(packetMoveRef)(JNIEnv *env, jobject self, jlong dst, jlong src) {
+    (void)env;
+    (void)self;
+    fk_packet_move_ref(from_handle(dst), from_handle(src));
+}
+
+JNIEXPORT jlong JNICALL JNI_FN(packetClone)(JNIEnv *env, jobject self, jlong src) {
+    (void)env;
+    (void)self;
+    return to_handle(fk_packet_clone(from_handle(src)));
+}
+
+JNIEXPORT jint JNICALL JNI_FN(packetMakeRefcounted)(JNIEnv *env, jobject self, jlong packet) {
+    (void)env;
+    (void)self;
+    return fk_packet_make_refcounted(from_handle(packet));
+}
+
+JNIEXPORT jint JNICALL JNI_FN(packetMakeWritable)(JNIEnv *env, jobject self, jlong packet) {
+    (void)env;
+    (void)self;
+    return fk_packet_make_writable(from_handle(packet));
+}
+
+JNIEXPORT jint JNICALL JNI_FN(packetSetSideData)(JNIEnv *env, jobject self, jlong packet,
+                                                  jint type, jbyteArray data) {
+    (void)self;
+    if (!data) return fk_packet_set_side_data(from_handle(packet), type, NULL, 0);
+    jsize size = (*env)->GetArrayLength(env, data);
+    jbyte *bytes = (*env)->GetByteArrayElements(env, data, NULL);
+    if (!bytes && size > 0) return fk_error_eagain();
+    int result = fk_packet_set_side_data(from_handle(packet), type, (const uint8_t *)bytes, size);
+    (*env)->ReleaseByteArrayElements(env, data, bytes, JNI_ABORT);
+    return result;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(packetGetSideDataSize)(JNIEnv *env, jobject self, jlong packet,
+                                                      jint type) {
+    (void)env;
+    (void)self;
+    return fk_packet_get_side_data_size(from_handle(packet), type);
+}
+
+JNIEXPORT jint JNICALL JNI_FN(packetCopySideData)(JNIEnv *env, jobject self, jlong packet,
+                                                   jint type, jbyteArray out) {
+    (void)self;
+    if (!out) return fk_error_eagain();
+    jsize size = (*env)->GetArrayLength(env, out);
+    jbyte *bytes = (*env)->GetByteArrayElements(env, out, NULL);
+    if (!bytes && size > 0) return fk_error_eagain();
+    int result = fk_packet_copy_side_data(from_handle(packet), type, (uint8_t *)bytes, size);
+    (*env)->ReleaseByteArrayElements(env, out, bytes, 0);
+    return result;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(packetRemoveSideData)(JNIEnv *env, jobject self, jlong packet,
+                                                     jint type) {
+    (void)env;
+    (void)self;
+    return fk_packet_remove_side_data(from_handle(packet), type);
+}
+
+JNIEXPORT jstring JNICALL JNI_FN(packetSideDataName)(JNIEnv *env, jobject self, jint type) {
+    (void)self;
+    return new_string(env, fk_packet_side_data_name(type));
+}
+
+JNIEXPORT jlong JNICALL JNI_FN(packetGetPos)(JNIEnv *env, jobject self, jlong packet) {
+    (void)env;
+    (void)self;
+    return (jlong)fk_packet_get_pos(from_handle(packet));
+}
+
+JNIEXPORT void JNICALL JNI_FN(packetSetPos)(JNIEnv *env, jobject self, jlong packet, jlong pos) {
+    (void)env;
+    (void)self;
+    fk_packet_set_pos(from_handle(packet), pos);
+}
+
+JNIEXPORT jlong JNICALL JNI_FN(bsfFindByName)(JNIEnv *env, jobject self, jstring name) {
+    (void)self;
+    const char *chars = get_utf(env, name);
+    jlong result = to_handle(fk_bsf_find_by_name(chars));
+    release_utf(env, name, chars);
+    return result;
+}
+
+JNIEXPORT jstring JNICALL JNI_FN(bsfGetName)(JNIEnv *env, jobject self, jlong filter) {
+    (void)self;
+    return new_string(env, fk_bsf_get_name(from_handle(filter)));
+}
+
+JNIEXPORT jlong JNICALL JNI_FN(bsfAlloc)(JNIEnv *env, jobject self, jlong filter) {
+    (void)env;
+    (void)self;
+    return to_handle(fk_bsf_alloc(from_handle(filter)));
+}
+
+JNIEXPORT void JNICALL JNI_FN(bsfFree)(JNIEnv *env, jobject self, jlong ctx) {
+    (void)env;
+    (void)self;
+    fk_bsf_free(from_handle(ctx));
+}
+
+JNIEXPORT jint JNICALL JNI_FN(bsfInit)(JNIEnv *env, jobject self, jlong ctx) {
+    (void)env;
+    (void)self;
+    return fk_bsf_init(from_handle(ctx));
+}
+
+JNIEXPORT jint JNICALL JNI_FN(bsfSendPacket)(JNIEnv *env, jobject self, jlong ctx, jlong packet) {
+    (void)env;
+    (void)self;
+    return fk_bsf_send_packet(from_handle(ctx), from_handle(packet));
+}
+
+JNIEXPORT jint JNICALL JNI_FN(bsfReceivePacket)(JNIEnv *env, jobject self, jlong ctx,
+                                                 jlong packet) {
+    (void)env;
+    (void)self;
+    return fk_bsf_receive_packet(from_handle(ctx), from_handle(packet));
+}
+
+JNIEXPORT void JNICALL JNI_FN(bsfFlush)(JNIEnv *env, jobject self, jlong ctx) {
+    (void)env;
+    (void)self;
+    fk_bsf_flush(from_handle(ctx));
+}
+
+JNIEXPORT jint JNICALL JNI_FN(bsfSetCodecParameters)(JNIEnv *env, jobject self, jlong ctx,
+                                                      jlong par) {
+    (void)env;
+    (void)self;
+    return fk_bsf_set_codec_parameters(from_handle(ctx), from_handle(par));
+}
+
+JNIEXPORT jlong JNICALL JNI_FN(bsfGetCodecParameters)(JNIEnv *env, jobject self, jlong ctx,
+                                                       jboolean output) {
+    (void)env;
+    (void)self;
+    return to_handle(fk_bsf_get_codec_parameters(from_handle(ctx), output ? 1 : 0));
+}
+
+JNIEXPORT jlong JNICALL JNI_FN(parserInit)(JNIEnv *env, jobject self, jint codecId) {
+    (void)env;
+    (void)self;
+    return to_handle(fk_parser_init(codecId));
+}
+
+JNIEXPORT void JNICALL JNI_FN(parserClose)(JNIEnv *env, jobject self, jlong parser) {
+    (void)env;
+    (void)self;
+    fk_parser_close(from_handle(parser));
+}
+
+JNIEXPORT jint JNICALL JNI_FN(parserParse)(JNIEnv *env, jobject self, jlong parser, jlong avctx,
+                                            jbyteArray data, jbyteArray out) {
+    (void)self;
+    if (!out) return fk_error_eagain();
+    jsize data_size = data ? (*env)->GetArrayLength(env, data) : 0;
+    jbyte *data_bytes = data && data_size > 0
+        ? (*env)->GetByteArrayElements(env, data, NULL) : NULL;
+    if (data && data_size > 0 && !data_bytes) return fk_error_eagain();
+    jsize out_size = (*env)->GetArrayLength(env, out);
+    jbyte *out_bytes = out_size > 0 ? (*env)->GetByteArrayElements(env, out, NULL) : NULL;
+    if (out_size > 0 && !out_bytes) {
+        if (data_bytes) (*env)->ReleaseByteArrayElements(env, data, data_bytes, JNI_ABORT);
+        return fk_error_eagain();
+    }
+    int result = fk_parser_parse(
+        from_handle(parser),
+        from_handle(avctx),
+        (const uint8_t *)data_bytes,
+        (int)data_size,
+        (uint8_t *)out_bytes,
+        (int)out_size);
+    if (out_bytes) (*env)->ReleaseByteArrayElements(env, out, out_bytes, 0);
+    if (data_bytes) (*env)->ReleaseByteArrayElements(env, data, data_bytes, JNI_ABORT);
+    return result;
+}
+
 JNIEXPORT jlong JNICALL JNI_FN(codecparAlloc)(JNIEnv *env, jobject self) {
     (void)env;
     (void)self;
@@ -816,6 +1412,15 @@ JNIEXPORT jlong JNICALL JNI_FN(inputOpenFormat)(JNIEnv *env, jobject self, jstri
     return result;
 }
 
+JNIEXPORT jlong JNICALL JNI_FN(inputOpenAvio)(JNIEnv *env, jobject self, jlong avio,
+                                               jstring formatName, jlong dict) {
+    (void)self;
+    const char *format_chars = get_utf(env, formatName);
+    jlong result = to_handle(fk_input_open_avio(from_handle(avio), format_chars, from_handle(dict)));
+    release_utf(env, formatName, format_chars);
+    return result;
+}
+
 JNIEXPORT jint JNICALL JNI_FN(inputFindStreamInfo)(JNIEnv *env, jobject self, jlong ctx,
                                                     jlong dict) {
     (void)env;
@@ -878,6 +1483,15 @@ JNIEXPORT jlong JNICALL JNI_FN(outputOpen)(JNIEnv *env, jobject self, jstring fo
     const char *file_chars = get_utf(env, filename);
     jlong result = to_handle(fk_output_open(format_chars, file_chars));
     release_utf(env, filename, file_chars);
+    release_utf(env, formatName, format_chars);
+    return result;
+}
+
+JNIEXPORT jlong JNICALL JNI_FN(outputOpenAvio)(JNIEnv *env, jobject self, jstring formatName,
+                                                jlong avio) {
+    (void)self;
+    const char *format_chars = get_utf(env, formatName);
+    jlong result = to_handle(fk_output_open_avio(format_chars, from_handle(avio)));
     release_utf(env, formatName, format_chars);
     return result;
 }
@@ -963,7 +1577,274 @@ JNIEXPORT jint JNICALL JNI_FN(streamSetCodecpar)(JNIEnv *env, jobject self, jlon
     return fk_stream_set_codecpar(from_handle(stream), from_handle(par));
 }
 
+JNIEXPORT jlong JNICALL JNI_FN(avioAlloc)(JNIEnv *env, jobject self, jint bufferSize,
+                                           jboolean writeFlag, jobject read, jobject write,
+                                           jobject seek) {
+    (void)self;
+    fk_avio_jni *state = (fk_avio_jni *)calloc(1, sizeof(*state));
+    if (!state) return 0;
+    if ((*env)->GetJavaVM(env, &state->vm) != JNI_OK) {
+        free(state);
+        return 0;
+    }
+    if (!fk_jni_cache_callback(env, read, "read", "([B)I", &state->read, &state->read_method) ||
+        !fk_jni_cache_callback(env, write, "write", "([B)I", &state->write, &state->write_method) ||
+        !fk_jni_cache_callback(env, seek, "seek", "(JI)J", &state->seek, &state->seek_method)) {
+        fk_jni_release_avio(env, state);
+        return 0;
+    }
+    void *handle = fk_avio_alloc(
+        bufferSize,
+        writeFlag ? 1 : 0,
+        state,
+        state->read ? fk_jni_avio_read : NULL,
+        state->write ? fk_jni_avio_write : NULL,
+        state->seek ? fk_jni_avio_seek : NULL);
+    if (!handle) {
+        fk_jni_release_avio(env, state);
+        return 0;
+    }
+    return to_handle(handle);
+}
+
+JNIEXPORT void JNICALL JNI_FN(avioFree)(JNIEnv *env, jobject self, jlong avio) {
+    (void)self;
+    void *handle = from_handle(avio);
+    if (!handle) return;
+    fk_avio_jni *state = (fk_avio_jni *)fk_avio_get_opaque(handle);
+    fk_avio_free(handle);
+    fk_jni_release_avio(env, state);
+}
+
+JNIEXPORT void JNICALL JNI_FN(avioFlush)(JNIEnv *env, jobject self, jlong avio) {
+    (void)env;
+    (void)self;
+    fk_avio_flush(from_handle(avio));
+}
+
 /* ==================== libavfilter ==================== */
+
+JNIEXPORT jlong JNICALL JNI_FN(avioOpen)(JNIEnv *env, jobject self, jstring url, jint flags,
+                                          jlong dict) {
+    (void)self;
+    const char *chars = get_utf(env, url);
+    jlong result = to_handle(fk_avio_open(chars, flags, from_handle(dict)));
+    release_utf(env, url, chars);
+    return result;
+}
+
+JNIEXPORT void JNICALL JNI_FN(avioClose)(JNIEnv *env, jobject self, jlong avio) {
+    (void)env;
+    (void)self;
+    fk_avio_close(from_handle(avio));
+}
+
+JNIEXPORT jint JNICALL JNI_FN(avioRead)(JNIEnv *env, jobject self, jlong avio,
+                                         jbyteArray out) {
+    (void)self;
+    if (!out) return fk_error_eagain();
+    jsize size = (*env)->GetArrayLength(env, out);
+    jbyte *bytes = (*env)->GetByteArrayElements(env, out, NULL);
+    if (!bytes && size > 0) return fk_error_eagain();
+    int result = fk_avio_read(from_handle(avio), (uint8_t *)bytes, size);
+    (*env)->ReleaseByteArrayElements(env, out, bytes, 0);
+    return result;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(avioWrite)(JNIEnv *env, jobject self, jlong avio,
+                                          jbyteArray data) {
+    (void)self;
+    if (!data) return fk_error_eagain();
+    jsize size = (*env)->GetArrayLength(env, data);
+    jbyte *bytes = (*env)->GetByteArrayElements(env, data, NULL);
+    if (!bytes && size > 0) return fk_error_eagain();
+    int result = fk_avio_write(from_handle(avio), (const uint8_t *)bytes, size);
+    (*env)->ReleaseByteArrayElements(env, data, bytes, JNI_ABORT);
+    return result;
+}
+
+JNIEXPORT jlong JNICALL JNI_FN(avioSeek)(JNIEnv *env, jobject self, jlong avio, jlong offset,
+                                         jint whence) {
+    (void)env;
+    (void)self;
+    return (jlong)fk_avio_seek(from_handle(avio), offset, whence);
+}
+
+JNIEXPORT jlong JNICALL JNI_FN(avioTell)(JNIEnv *env, jobject self, jlong avio) {
+    (void)env;
+    (void)self;
+    return (jlong)fk_avio_tell(from_handle(avio));
+}
+
+JNIEXPORT jlong JNICALL JNI_FN(avioSize)(JNIEnv *env, jobject self, jlong avio) {
+    (void)env;
+    (void)self;
+    return (jlong)fk_avio_size(from_handle(avio));
+}
+
+JNIEXPORT jboolean JNICALL JNI_FN(avioFeof)(JNIEnv *env, jobject self, jlong avio) {
+    (void)env;
+    (void)self;
+    return fk_avio_feof(from_handle(avio)) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(avioError)(JNIEnv *env, jobject self, jlong avio) {
+    (void)env;
+    (void)self;
+    return fk_avio_error(from_handle(avio));
+}
+
+JNIEXPORT jlong JNICALL JNI_FN(avioOpenDynBuf)(JNIEnv *env, jobject self) {
+    (void)env;
+    (void)self;
+    return to_handle(fk_avio_open_dyn_buf());
+}
+
+JNIEXPORT jlong JNICALL JNI_FN(avioCloseDynBuf)(JNIEnv *env, jobject self, jlong avio) {
+    (void)env;
+    (void)self;
+    return to_handle(fk_avio_close_dyn_buf(from_handle(avio)));
+}
+
+JNIEXPORT jint JNICALL JNI_FN(avioDynBufSize)(JNIEnv *env, jobject self, jlong buf) {
+    (void)env;
+    (void)self;
+    return fk_avio_dyn_buf_size(from_handle(buf));
+}
+
+JNIEXPORT jint JNICALL JNI_FN(avioDynBufCopy)(JNIEnv *env, jobject self, jlong buf,
+                                                jbyteArray out) {
+    (void)self;
+    if (!out) return fk_error_eagain();
+    jsize size = (*env)->GetArrayLength(env, out);
+    jbyte *bytes = (*env)->GetByteArrayElements(env, out, NULL);
+    if (!bytes && size > 0) return fk_error_eagain();
+    int result = fk_avio_dyn_buf_copy(from_handle(buf), (uint8_t *)bytes, size);
+    (*env)->ReleaseByteArrayElements(env, out, bytes, 0);
+    return result;
+}
+
+JNIEXPORT void JNICALL JNI_FN(avioDynBufFree)(JNIEnv *env, jobject self, jlong buf) {
+    (void)env;
+    (void)self;
+    fk_avio_dyn_buf_free(from_handle(buf));
+}
+
+JNIEXPORT jint JNICALL JNI_FN(formatNetworkInit)(JNIEnv *env, jobject self) {
+    (void)env;
+    (void)self;
+    return fk_format_network_init();
+}
+
+JNIEXPORT void JNICALL JNI_FN(formatNetworkDeinit)(JNIEnv *env, jobject self) {
+    (void)env;
+    (void)self;
+    fk_format_network_deinit();
+}
+
+JNIEXPORT jint JNICALL JNI_FN(formatSeekFile)(JNIEnv *env, jobject self, jlong ctx,
+                                               jint streamIndex, jlong minTs, jlong ts,
+                                               jlong maxTs, jint flags) {
+    (void)env;
+    (void)self;
+    return fk_format_seek_file(from_handle(ctx), streamIndex, minTs, ts, maxTs, flags);
+}
+
+JNIEXPORT jint JNICALL JNI_FN(outputWriteFrame)(JNIEnv *env, jobject self, jlong ctx,
+                                                 jlong packet) {
+    (void)env;
+    (void)self;
+    return fk_output_write_frame(from_handle(ctx), from_handle(packet));
+}
+
+JNIEXPORT jint JNICALL JNI_FN(formatFindBestStream)(JNIEnv *env, jobject self, jlong ctx,
+                                                     jint type, jint wanted, jint related) {
+    (void)env;
+    (void)self;
+    return fk_format_find_best_stream(from_handle(ctx), type, wanted, related);
+}
+
+JNIEXPORT jint JNICALL JNI_FN(formatFlush)(JNIEnv *env, jobject self, jlong ctx) {
+    (void)env;
+    (void)self;
+    return fk_format_flush(from_handle(ctx));
+}
+
+JNIEXPORT jint JNICALL JNI_FN(formatMetadataCount)(JNIEnv *env, jobject self, jlong ctx) {
+    (void)env;
+    (void)self;
+    return fk_format_metadata_count(from_handle(ctx));
+}
+
+JNIEXPORT jstring JNICALL JNI_FN(formatMetadataKeyAt)(JNIEnv *env, jobject self, jlong ctx,
+                                                       jint index) {
+    (void)self;
+    return new_string(env, fk_format_metadata_key_at(from_handle(ctx), index));
+}
+
+JNIEXPORT jstring JNICALL JNI_FN(formatMetadataValueAt)(JNIEnv *env, jobject self, jlong ctx,
+                                                         jint index) {
+    (void)self;
+    return new_string(env, fk_format_metadata_value_at(from_handle(ctx), index));
+}
+
+JNIEXPORT jstring JNICALL JNI_FN(formatMetadataGet)(JNIEnv *env, jobject self, jlong ctx,
+                                                     jstring key) {
+    (void)self;
+    const char *chars = get_utf(env, key);
+    jstring result = new_string(env, fk_format_metadata_get(from_handle(ctx), chars));
+    release_utf(env, key, chars);
+    return result;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(formatMetadataSet)(JNIEnv *env, jobject self, jlong ctx,
+                                                  jstring key, jstring value) {
+    (void)self;
+    const char *key_chars = get_utf(env, key);
+    const char *value_chars = get_utf(env, value);
+    int result = fk_format_metadata_set(from_handle(ctx), key_chars, value_chars);
+    release_utf(env, value, value_chars);
+    release_utf(env, key, key_chars);
+    return result;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(streamMetadataCount)(JNIEnv *env, jobject self, jlong stream) {
+    (void)env;
+    (void)self;
+    return fk_stream_metadata_count(from_handle(stream));
+}
+
+JNIEXPORT jstring JNICALL JNI_FN(streamMetadataKeyAt)(JNIEnv *env, jobject self, jlong stream,
+                                                       jint index) {
+    (void)self;
+    return new_string(env, fk_stream_metadata_key_at(from_handle(stream), index));
+}
+
+JNIEXPORT jstring JNICALL JNI_FN(streamMetadataValueAt)(JNIEnv *env, jobject self, jlong stream,
+                                                         jint index) {
+    (void)self;
+    return new_string(env, fk_stream_metadata_value_at(from_handle(stream), index));
+}
+
+JNIEXPORT jstring JNICALL JNI_FN(streamMetadataGet)(JNIEnv *env, jobject self, jlong stream,
+                                                     jstring key) {
+    (void)self;
+    const char *chars = get_utf(env, key);
+    jstring result = new_string(env, fk_stream_metadata_get(from_handle(stream), chars));
+    release_utf(env, key, chars);
+    return result;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(streamMetadataSet)(JNIEnv *env, jobject self, jlong stream,
+                                                  jstring key, jstring value) {
+    (void)self;
+    const char *key_chars = get_utf(env, key);
+    const char *value_chars = get_utf(env, value);
+    int result = fk_stream_metadata_set(from_handle(stream), key_chars, value_chars);
+    release_utf(env, value, value_chars);
+    release_utf(env, key, key_chars);
+    return result;
+}
 
 JNIEXPORT jlong JNICALL JNI_FN(graphAlloc)(JNIEnv *env, jobject self) {
     (void)env;
@@ -1021,6 +1902,199 @@ JNIEXPORT jint JNICALL JNI_FN(buffersinkGetFrame)(JNIEnv *env, jobject self, jlo
 
 /* ==================== libswscale ==================== */
 
+JNIEXPORT jlong JNICALL JNI_FN(filterFindByName)(JNIEnv *env, jobject self, jstring name) {
+    (void)self;
+    const char *chars = get_utf(env, name);
+    jlong result = to_handle(fk_filter_find_by_name(chars));
+    release_utf(env, name, chars);
+    return result;
+}
+
+JNIEXPORT jstring JNICALL JNI_FN(filterName)(JNIEnv *env, jobject self, jlong filter) {
+    (void)self;
+    return new_string(env, fk_filter_get_name(from_handle(filter)));
+}
+
+JNIEXPORT jstring JNICALL JNI_FN(filterDescription)(JNIEnv *env, jobject self, jlong filter) {
+    (void)self;
+    return new_string(env, fk_filter_get_description(from_handle(filter)));
+}
+
+JNIEXPORT jint JNICALL JNI_FN(filterCount)(JNIEnv *env, jobject self) {
+    (void)env;
+    (void)self;
+    return fk_filter_count();
+}
+
+JNIEXPORT jstring JNICALL JNI_FN(filterNameAt)(JNIEnv *env, jobject self, jint index) {
+    (void)self;
+    return new_string(env, fk_filter_name_at(index));
+}
+
+JNIEXPORT jstring JNICALL JNI_FN(filterDescriptionAt)(JNIEnv *env, jobject self, jint index) {
+    (void)self;
+    return new_string(env, fk_filter_description_at(index));
+}
+
+JNIEXPORT jint JNICALL JNI_FN(graphParse)(JNIEnv *env, jobject self, jlong graph, jstring filters) {
+    (void)self;
+    const char *chars = get_utf(env, filters);
+    int result = fk_graph_parse(from_handle(graph), chars);
+    release_utf(env, filters, chars);
+    return result;
+}
+
+JNIEXPORT jlong JNICALL JNI_FN(graphGetFilter)(JNIEnv *env, jobject self, jlong graph,
+                                                jstring name) {
+    (void)self;
+    const char *chars = get_utf(env, name);
+    jlong result = to_handle(fk_graph_get_filter(from_handle(graph), chars));
+    release_utf(env, name, chars);
+    return result;
+}
+
+JNIEXPORT jstring JNICALL JNI_FN(graphDump)(JNIEnv *env, jobject self, jlong graph) {
+    (void)self;
+    return new_string(env, fk_graph_dump(from_handle(graph)));
+}
+
+JNIEXPORT jlong JNICALL JNI_FN(graphSegmentParse)(JNIEnv *env, jobject self, jlong graph,
+                                                   jstring filters) {
+    (void)self;
+    const char *chars = get_utf(env, filters);
+    jlong result = to_handle(fk_graph_segment_parse(from_handle(graph), chars));
+    release_utf(env, filters, chars);
+    return result;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(graphSegmentCreateFilters)(JNIEnv *env, jobject self,
+                                                         jlong segment) {
+    (void)env;
+    (void)self;
+    return fk_graph_segment_create_filters(from_handle(segment));
+}
+
+JNIEXPORT jint JNICALL JNI_FN(graphSegmentApplyOpts)(JNIEnv *env, jobject self, jlong segment) {
+    (void)env;
+    (void)self;
+    return fk_graph_segment_apply_opts(from_handle(segment));
+}
+
+JNIEXPORT jint JNICALL JNI_FN(graphSegmentInit)(JNIEnv *env, jobject self, jlong segment) {
+    (void)env;
+    (void)self;
+    return fk_graph_segment_init(from_handle(segment));
+}
+
+JNIEXPORT jint JNICALL JNI_FN(graphSegmentLink)(JNIEnv *env, jobject self, jlong segment) {
+    (void)env;
+    (void)self;
+    return fk_graph_segment_link(from_handle(segment));
+}
+
+JNIEXPORT jint JNICALL JNI_FN(graphSegmentApply)(JNIEnv *env, jobject self, jlong segment) {
+    (void)env;
+    (void)self;
+    return fk_graph_segment_apply(from_handle(segment));
+}
+
+JNIEXPORT void JNICALL JNI_FN(graphSegmentFree)(JNIEnv *env, jobject self, jlong segment) {
+    (void)env;
+    (void)self;
+    fk_graph_segment_free(from_handle(segment));
+}
+
+JNIEXPORT jint JNICALL JNI_FN(buffersrcAddFrameFlags)(JNIEnv *env, jobject self, jlong src,
+                                                       jlong frame, jint flags) {
+    (void)env;
+    (void)self;
+    return fk_buffersrc_add_frame_flags(from_handle(src), from_handle(frame), flags);
+}
+
+JNIEXPORT jint JNICALL JNI_FN(buffersinkGetFrameFlags)(JNIEnv *env, jobject self, jlong sink,
+                                                        jlong frame, jint flags) {
+    (void)env;
+    (void)self;
+    return fk_buffersink_get_frame_flags(from_handle(sink), from_handle(frame), flags);
+}
+
+JNIEXPORT jint JNICALL JNI_FN(buffersinkGetSamples)(JNIEnv *env, jobject self, jlong sink,
+                                                     jlong frame, jint nbSamples) {
+    (void)env;
+    (void)self;
+    return fk_buffersink_get_samples(from_handle(sink), from_handle(frame), nbSamples);
+}
+
+JNIEXPORT jint JNICALL JNI_FN(buffersinkMediaType)(JNIEnv *env, jobject self, jlong sink) {
+    (void)env;
+    (void)self;
+    return fk_buffersink_get_media_type(from_handle(sink));
+}
+
+JNIEXPORT jint JNICALL JNI_FN(buffersinkFormat)(JNIEnv *env, jobject self, jlong sink) {
+    (void)env;
+    (void)self;
+    return fk_buffersink_get_format(from_handle(sink));
+}
+
+JNIEXPORT jlong JNICALL JNI_FN(buffersinkTimeBase)(JNIEnv *env, jobject self, jlong sink) {
+    (void)env;
+    (void)self;
+    int num = 0;
+    int den = 0;
+    if (fk_buffersink_get_time_base(from_handle(sink), &num, &den) < 0) return 0;
+    return ((jlong)num << 32) | (jlong)(uint32_t)den;
+}
+
+JNIEXPORT jlong JNICALL JNI_FN(buffersinkFrameRate)(JNIEnv *env, jobject self, jlong sink) {
+    (void)env;
+    (void)self;
+    int num = 0;
+    int den = 0;
+    if (fk_buffersink_get_frame_rate(from_handle(sink), &num, &den) < 0) return 0;
+    return ((jlong)num << 32) | (jlong)(uint32_t)den;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(buffersinkWidth)(JNIEnv *env, jobject self, jlong sink) {
+    (void)env;
+    (void)self;
+    return fk_buffersink_get_width(from_handle(sink));
+}
+
+JNIEXPORT jint JNICALL JNI_FN(buffersinkHeight)(JNIEnv *env, jobject self, jlong sink) {
+    (void)env;
+    (void)self;
+    return fk_buffersink_get_height(from_handle(sink));
+}
+
+JNIEXPORT jint JNICALL JNI_FN(buffersinkSampleRate)(JNIEnv *env, jobject self, jlong sink) {
+    (void)env;
+    (void)self;
+    return fk_buffersink_get_sample_rate(from_handle(sink));
+}
+
+JNIEXPORT jint JNICALL JNI_FN(buffersinkChannels)(JNIEnv *env, jobject self, jlong sink) {
+    (void)env;
+    (void)self;
+    return fk_buffersink_get_channels(from_handle(sink));
+}
+
+JNIEXPORT jlong JNICALL JNI_FN(buffersinkSampleAspectRatio)(JNIEnv *env, jobject self,
+                                                            jlong sink) {
+    (void)env;
+    (void)self;
+    int num = 0;
+    int den = 0;
+    if (fk_buffersink_get_sample_aspect_ratio(from_handle(sink), &num, &den) < 0) return 0;
+    return ((jlong)num << 32) | (jlong)(uint32_t)den;
+}
+
+JNIEXPORT jlong JNICALL JNI_FN(buffersinkGetChLayout)(JNIEnv *env, jobject self, jlong sink) {
+    (void)env;
+    (void)self;
+    return to_handle(fk_buffersink_get_ch_layout(from_handle(sink)));
+}
+
 JNIEXPORT jlong JNICALL JNI_FN(swsGetContext)(JNIEnv *env, jobject self, jint srcWidth,
                                                jint srcHeight, jint srcFormat, jint dstWidth,
                                                jint dstHeight, jint dstFormat, jint flags) {
@@ -1044,6 +2118,126 @@ JNIEXPORT jint JNICALL JNI_FN(swsScaleFrame)(JNIEnv *env, jobject self, jlong ct
 }
 
 /* ==================== libswresample ==================== */
+
+JNIEXPORT jint JNICALL JNI_FN(swsScaleRaw)(JNIEnv *env, jobject self, jlong ctx, jlong dst,
+                                           jlong src) {
+    (void)env;
+    (void)self;
+    return fk_sws_scale(from_handle(ctx), from_handle(dst), from_handle(src));
+}
+
+JNIEXPORT jint JNICALL JNI_FN(swsFrameStart)(JNIEnv *env, jobject self, jlong ctx, jlong dst,
+                                             jlong src) {
+    (void)env;
+    (void)self;
+    return fk_sws_frame_start(from_handle(ctx), from_handle(dst), from_handle(src));
+}
+
+JNIEXPORT jint JNICALL JNI_FN(swsFrameSetup)(JNIEnv *env, jobject self, jlong ctx, jlong dst,
+                                             jlong src) {
+    (void)env;
+    (void)self;
+    return fk_sws_frame_setup(from_handle(ctx), from_handle(dst), from_handle(src));
+}
+
+JNIEXPORT void JNICALL JNI_FN(swsFrameEnd)(JNIEnv *env, jobject self, jlong ctx) {
+    (void)env;
+    (void)self;
+    fk_sws_frame_end(from_handle(ctx));
+}
+
+JNIEXPORT jint JNICALL JNI_FN(swsSendSlice)(JNIEnv *env, jobject self, jlong ctx, jint start,
+                                            jint height) {
+    (void)env;
+    (void)self;
+    return fk_sws_send_slice(from_handle(ctx), start, height);
+}
+
+JNIEXPORT jint JNICALL JNI_FN(swsReceiveSlice)(JNIEnv *env, jobject self, jlong ctx, jint start,
+                                               jint height) {
+    (void)env;
+    (void)self;
+    return fk_sws_receive_slice(from_handle(ctx), start, height);
+}
+
+JNIEXPORT jint JNICALL JNI_FN(swsReceiveSliceAlignment)(JNIEnv *env, jobject self, jlong ctx) {
+    (void)env;
+    (void)self;
+    return fk_sws_receive_slice_alignment(from_handle(ctx));
+}
+
+JNIEXPORT jint JNICALL JNI_FN(swsIsSupportedInput)(JNIEnv *env, jobject self, jint format) {
+    (void)env;
+    (void)self;
+    return fk_sws_is_supported_input(format);
+}
+
+JNIEXPORT jint JNICALL JNI_FN(swsIsSupportedOutput)(JNIEnv *env, jobject self, jint format) {
+    (void)env;
+    (void)self;
+    return fk_sws_is_supported_output(format);
+}
+
+JNIEXPORT jint JNICALL JNI_FN(swsIsSupportedEndianness)(JNIEnv *env, jobject self, jint format) {
+    (void)env;
+    (void)self;
+    return fk_sws_is_supported_endianness(format);
+}
+
+JNIEXPORT jint JNICALL JNI_FN(swsTestFormat)(JNIEnv *env, jobject self, jint format, jint output) {
+    (void)env;
+    (void)self;
+    return fk_sws_test_format(format, output);
+}
+
+JNIEXPORT jint JNICALL JNI_FN(swsTestColorspace)(JNIEnv *env, jobject self, jint colorspace,
+                                                  jint output) {
+    (void)env;
+    (void)self;
+    return fk_sws_test_colorspace(colorspace, output);
+}
+
+JNIEXPORT jint JNICALL JNI_FN(swsTestPrimaries)(JNIEnv *env, jobject self, jint primaries,
+                                                jint output) {
+    (void)env;
+    (void)self;
+    return fk_sws_test_primaries(primaries, output);
+}
+
+JNIEXPORT jint JNICALL JNI_FN(swsTestTransfer)(JNIEnv *env, jobject self, jint transfer,
+                                               jint output) {
+    (void)env;
+    (void)self;
+    return fk_sws_test_transfer(transfer, output);
+}
+
+JNIEXPORT jint JNICALL JNI_FN(swsTestFrame)(JNIEnv *env, jobject self, jlong frame, jint output) {
+    (void)env;
+    (void)self;
+    return fk_sws_test_frame(from_handle(frame), output);
+}
+
+JNIEXPORT jint JNICALL JNI_FN(swsGetColorspace)(JNIEnv *env, jobject self, jlong ctx,
+                                                 jbyteArray out) {
+    (void)self;
+    if (!out) return fk_error_eagain();
+    jsize size = (*env)->GetArrayLength(env, out);
+    if (size < 20) return fk_error_eagain();
+    jbyte *bytes = (*env)->GetByteArrayElements(env, out, NULL);
+    if (!bytes) return fk_error_eagain();
+    int result = fk_sws_get_colorspace(from_handle(ctx), (uint8_t *)bytes, size);
+    (*env)->ReleaseByteArrayElements(env, out, bytes, 0);
+    return result;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(swsSetColorspace)(JNIEnv *env, jobject self, jlong ctx,
+                                                 jint srcRange, jint dstRange, jint brightness,
+                                                 jint contrast, jint saturation) {
+    (void)env;
+    (void)self;
+    return fk_sws_set_colorspace(from_handle(ctx), srcRange, dstRange, brightness,
+                                 contrast, saturation);
+}
 
 JNIEXPORT jlong JNICALL JNI_FN(swrAllocSetOpts)(JNIEnv *env, jobject self, jint outSampleRate,
                                                  jint outFormat, jint outChannels,
@@ -1083,8 +2277,193 @@ JNIEXPORT void JNICALL JNI_FN(swrFree)(JNIEnv *env, jobject self, jlong ctx) {
 
 /* ==================== libavdevice ==================== */
 
+JNIEXPORT jlong JNICALL JNI_FN(swrAllocSetOpts2)(JNIEnv *env, jobject self, jlong outLayout,
+                                                  jint outFormat, jint outSampleRate,
+                                                  jlong inLayout, jint inFormat,
+                                                  jint inSampleRate) {
+    (void)env;
+    (void)self;
+    return to_handle(fk_swr_alloc_set_opts2(
+        from_handle(outLayout), outFormat, outSampleRate,
+        from_handle(inLayout), inFormat, inSampleRate));
+}
+
+JNIEXPORT jboolean JNICALL JNI_FN(swrIsInitialized)(JNIEnv *env, jobject self, jlong ctx) {
+    (void)env;
+    (void)self;
+    return fk_swr_is_initialized(from_handle(ctx)) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL JNI_FN(swrClose)(JNIEnv *env, jobject self, jlong ctx) {
+    (void)env;
+    (void)self;
+    fk_swr_close(from_handle(ctx));
+}
+
+JNIEXPORT jint JNICALL JNI_FN(swrConvert)(JNIEnv *env, jobject self, jlong ctx, jlong outFrame,
+                                          jint outCount, jlong inFrame, jint inCount) {
+    (void)env;
+    (void)self;
+    return fk_swr_convert(from_handle(ctx), from_handle(outFrame), outCount,
+                          from_handle(inFrame), inCount);
+}
+
+JNIEXPORT jlong JNICALL JNI_FN(swrGetDelay)(JNIEnv *env, jobject self, jlong ctx, jlong base) {
+    (void)env;
+    (void)self;
+    return (jlong)fk_swr_get_delay(from_handle(ctx), base);
+}
+
+JNIEXPORT jint JNICALL JNI_FN(swrSetCompensation)(JNIEnv *env, jobject self, jlong ctx,
+                                                   jint sampleDelta, jint compensationDistance) {
+    (void)env;
+    (void)self;
+    return fk_swr_set_compensation(from_handle(ctx), sampleDelta, compensationDistance);
+}
+
+JNIEXPORT jint JNICALL JNI_FN(swrSetChannelMapping)(JNIEnv *env, jobject self, jlong ctx,
+                                                     jbyteArray map, jint count) {
+    (void)self;
+    if (!map) return fk_error_eagain();
+    jsize size = (*env)->GetArrayLength(env, map);
+    jbyte *bytes = (*env)->GetByteArrayElements(env, map, NULL);
+    if (!bytes && size > 0) return fk_error_eagain();
+    int result = fk_swr_set_channel_mapping(from_handle(ctx), (const uint8_t *)bytes, count);
+    (*env)->ReleaseByteArrayElements(env, map, bytes, JNI_ABORT);
+    return result;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(swrDropOutput)(JNIEnv *env, jobject self, jlong ctx, jint count) {
+    (void)env;
+    (void)self;
+    return fk_swr_drop_output(from_handle(ctx), count);
+}
+
+JNIEXPORT jint JNICALL JNI_FN(swrInjectSilence)(JNIEnv *env, jobject self, jlong ctx, jint count) {
+    (void)env;
+    (void)self;
+    return fk_swr_inject_silence(from_handle(ctx), count);
+}
+
+JNIEXPORT jlong JNICALL JNI_FN(swrNextPts)(JNIEnv *env, jobject self, jlong ctx, jlong pts) {
+    (void)env;
+    (void)self;
+    return (jlong)fk_swr_next_pts(from_handle(ctx), pts);
+}
+
+JNIEXPORT jint JNICALL JNI_FN(swrConfigFrame)(JNIEnv *env, jobject self, jlong ctx, jlong outFrame,
+                                               jlong inFrame) {
+    (void)env;
+    (void)self;
+    return fk_swr_config_frame(from_handle(ctx), from_handle(outFrame), from_handle(inFrame));
+}
+
 JNIEXPORT void JNICALL JNI_FN(deviceRegisterAll)(JNIEnv *env, jobject self) {
     (void)env;
     (void)self;
     fk_device_register_all();
+}
+
+JNIEXPORT jlong JNICALL JNI_FN(deviceListInputSources)(JNIEnv *env, jobject self, jlong device,
+                                                       jstring deviceName, jlong dict) {
+    (void)self;
+    const char *chars = get_utf(env, deviceName);
+    jlong result = to_handle(fk_device_list_input_sources(
+        from_handle(device), chars, from_handle(dict)));
+    release_utf(env, deviceName, chars);
+    return result;
+}
+
+JNIEXPORT jlong JNICALL JNI_FN(deviceListOutputSinks)(JNIEnv *env, jobject self, jlong device,
+                                                      jstring deviceName, jlong dict) {
+    (void)self;
+    const char *chars = get_utf(env, deviceName);
+    jlong result = to_handle(fk_device_list_output_sinks(
+        from_handle(device), chars, from_handle(dict)));
+    release_utf(env, deviceName, chars);
+    return result;
+}
+
+JNIEXPORT jlong JNICALL JNI_FN(deviceListDevices)(JNIEnv *env, jobject self, jlong formatCtx) {
+    (void)env;
+    (void)self;
+    return to_handle(fk_device_list_devices(from_handle(formatCtx)));
+}
+
+JNIEXPORT void JNICALL JNI_FN(deviceListFree)(JNIEnv *env, jobject self, jlong list) {
+    (void)env;
+    (void)self;
+    fk_device_list_free(from_handle(list));
+}
+
+JNIEXPORT jint JNICALL JNI_FN(deviceListCount)(JNIEnv *env, jobject self, jlong list) {
+    (void)env;
+    (void)self;
+    return fk_device_list_count(from_handle(list));
+}
+
+JNIEXPORT jint JNICALL JNI_FN(deviceListDefault)(JNIEnv *env, jobject self, jlong list) {
+    (void)env;
+    (void)self;
+    return fk_device_list_default(from_handle(list));
+}
+
+JNIEXPORT jstring JNICALL JNI_FN(deviceListName)(JNIEnv *env, jobject self, jlong list,
+                                                  jint index) {
+    (void)self;
+    return new_string(env, fk_device_list_name(from_handle(list), index));
+}
+
+JNIEXPORT jstring JNICALL JNI_FN(deviceListDescription)(JNIEnv *env, jobject self, jlong list,
+                                                         jint index) {
+    (void)self;
+    return new_string(env, fk_device_list_description(from_handle(list), index));
+}
+
+JNIEXPORT jint JNICALL JNI_FN(deviceListMediaTypeCount)(JNIEnv *env, jobject self, jlong list,
+                                                         jint index) {
+    (void)env;
+    (void)self;
+    return fk_device_list_media_type_count(from_handle(list), index);
+}
+
+JNIEXPORT jint JNICALL JNI_FN(deviceListMediaTypeAt)(JNIEnv *env, jobject self, jlong list,
+                                                       jint index, jint mediaIndex) {
+    (void)env;
+    (void)self;
+    return fk_device_list_media_type_at(from_handle(list), index, mediaIndex);
+}
+
+JNIEXPORT jint JNICALL JNI_FN(deviceAppToDevControlMessage)(JNIEnv *env, jobject self, jlong ctx,
+                                                             jint type, jbyteArray data) {
+    (void)self;
+    jsize size = data ? (*env)->GetArrayLength(env, data) : 0;
+    jbyte *bytes = data && size > 0 ? (*env)->GetByteArrayElements(env, data, NULL) : NULL;
+    if (data && size > 0 && !bytes) return fk_error_eagain();
+    int result = fk_device_app_to_dev_control_message(
+        from_handle(ctx), type, (const uint8_t *)bytes, size);
+    if (bytes) (*env)->ReleaseByteArrayElements(env, data, bytes, JNI_ABORT);
+    return result;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(deviceDevToAppControlMessage)(JNIEnv *env, jobject self, jlong ctx,
+                                                             jint type, jbyteArray data) {
+    (void)self;
+    jsize size = data ? (*env)->GetArrayLength(env, data) : 0;
+    jbyte *bytes = data && size > 0 ? (*env)->GetByteArrayElements(env, data, NULL) : NULL;
+    if (data && size > 0 && !bytes) return fk_error_eagain();
+    int result = fk_device_dev_to_app_control_message(
+        from_handle(ctx), type, (const uint8_t *)bytes, size);
+    if (bytes) (*env)->ReleaseByteArrayElements(env, data, bytes, JNI_ABORT);
+    return result;
+}
+
+JNIEXPORT jstring JNICALL JNI_FN(deviceConfiguration)(JNIEnv *env, jobject self) {
+    (void)self;
+    return new_string(env, fk_avdevice_configuration());
+}
+
+JNIEXPORT jstring JNICALL JNI_FN(deviceLicense)(JNIEnv *env, jobject self) {
+    (void)self;
+    return new_string(env, fk_avdevice_license());
 }

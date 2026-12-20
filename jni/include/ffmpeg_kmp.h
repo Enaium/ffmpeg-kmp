@@ -71,6 +71,7 @@ void fk_log_message(int level, const char *message);
 
 int fk_error_eagain(void);
 int fk_error_eof(void);
+int fk_error_eio(void);
 const char *fk_error_string(int error);
 
 const char *fk_pix_fmt_name(int format);
@@ -115,6 +116,47 @@ int fk_frame_get_linesize(void *frame, int plane);
 int fk_frame_get_plane_size(void *frame, int plane);
 int fk_frame_copy_plane(void *frame, int plane, uint8_t *out, int out_size);
 int fk_frame_write_plane(void *frame, int plane, const uint8_t *data, int data_size);
+
+void *fk_buffer_alloc(int size);
+void *fk_buffer_allocz(int size);
+void *fk_buffer_ref(void *ref);
+void fk_buffer_unref(void *ref);
+int fk_buffer_is_writable(void *ref);
+void *fk_buffer_make_writable(void *ref);
+int fk_buffer_get_size(void *ref);
+int fk_buffer_copy_data(void *ref, uint8_t *out, int out_size);
+int fk_buffer_write_data(void *ref, const uint8_t *data, int size);
+
+void *fk_channel_layout_create(void);
+void fk_channel_layout_free(void *layout);
+int fk_channel_layout_default(void *layout, int channels);
+int fk_channel_layout_from_string(void *layout, const char *value);
+int fk_channel_layout_copy(void *dst, void *src);
+void *fk_channel_layout_clone(void *src);
+int fk_channel_layout_compare(void *a, void *b);
+int fk_channel_layout_get_channels(void *layout);
+int fk_channel_layout_is_valid(void *layout);
+const char *fk_channel_layout_describe(void *layout);
+int fk_channel_layout_channel_at(void *layout, int index);
+int fk_channel_layout_index_of_channel(void *layout, int channel);
+
+int fk_image_get_buffer_size(int format, int width, int height, int align);
+int fk_image_check_size(int width, int height);
+int fk_image_get_linesize(int format, int width, int plane);
+int fk_image_get_bits_per_pixel(int format);
+int fk_samples_get_buffer_size(int channels, int nb_samples, int format, int align);
+int fk_sample_fmt_is_planar(int format);
+int fk_get_packed_sample_fmt(int format);
+int fk_get_planar_sample_fmt(int format);
+
+int fk_opt_set(void *obj, const char *name, const char *value);
+const char *fk_opt_get(void *obj, const char *name);
+int fk_opt_set_int(void *obj, const char *name, fk_i64 value);
+fk_i64 fk_opt_get_int(void *obj, const char *name, fk_i64 fallback);
+int fk_opt_set_double(void *obj, const char *name, double value);
+double fk_opt_get_double(void *obj, const char *name, double fallback);
+void fk_opt_set_defaults(void *obj);
+void fk_opt_free(void *obj);
 
 /* ==================== libavcodec ==================== */
 
@@ -177,7 +219,81 @@ int fk_codecpar_set_extradata(void *par, const uint8_t *data, int size);
 int fk_codecpar_get_extradata_size(void *par);
 int fk_codecpar_copy_extradata(void *par, uint8_t *out, int out_size);
 
+void *fk_bsf_find_by_name(const char *name);
+const char *fk_bsf_get_name(void *filter);
+void *fk_bsf_alloc(void *filter);
+void fk_bsf_free(void *ctx);
+int fk_bsf_init(void *ctx);
+int fk_bsf_send_packet(void *ctx, void *packet);
+int fk_bsf_receive_packet(void *ctx, void *packet);
+void fk_bsf_flush(void *ctx);
+int fk_bsf_set_codec_parameters(void *ctx, void *par);
+void *fk_bsf_get_codec_parameters(void *ctx, int output);
+
+void *fk_parser_init(int codec_id);
+void fk_parser_close(void *parser);
+int fk_parser_parse(void *parser, void *avctx, const uint8_t *data, int data_size,
+                    uint8_t *out, int out_size);
+
+int fk_packet_ref(void *dst, void *src);
+int fk_packet_copy_props(void *dst, void *src);
+void fk_packet_move_ref(void *dst, void *src);
+void *fk_packet_clone(void *src);
+int fk_packet_make_refcounted(void *packet);
+int fk_packet_make_writable(void *packet);
+int fk_packet_set_side_data(void *packet, int type, const uint8_t *data, int size);
+int fk_packet_get_side_data_size(void *packet, int type);
+int fk_packet_copy_side_data(void *packet, int type, uint8_t *out, int out_size);
+int fk_packet_remove_side_data(void *packet, int type);
+const char *fk_packet_side_data_name(int type);
+fk_i64 fk_packet_get_pos(void *packet);
+void fk_packet_set_pos(void *packet, fk_i64 pos);
+
 /* ==================== libavformat ==================== */
+
+typedef int (*fk_avio_read_cb)(void *opaque, uint8_t *buf, int buf_size);
+typedef int (*fk_avio_write_cb)(void *opaque, const uint8_t *buf, int buf_size);
+typedef fk_i64 (*fk_avio_seek_cb)(void *opaque, fk_i64 offset, int whence);
+
+void *fk_avio_alloc(int buffer_size, int write_flag, void *opaque,
+                    fk_avio_read_cb read_cb, fk_avio_write_cb write_cb,
+                    fk_avio_seek_cb seek_cb);
+void fk_avio_free(void *avio);
+void fk_avio_flush(void *avio);
+void *fk_avio_get_opaque(void *avio);
+
+void *fk_avio_open(const char *url, int flags, void *dict);
+void fk_avio_close(void *avio);
+int fk_avio_read(void *avio, uint8_t *out, int size);
+int fk_avio_write(void *avio, const uint8_t *data, int size);
+fk_i64 fk_avio_seek(void *avio, fk_i64 offset, int whence);
+fk_i64 fk_avio_tell(void *avio);
+fk_i64 fk_avio_size(void *avio);
+int fk_avio_feof(void *avio);
+int fk_avio_error(void *avio);
+void *fk_avio_open_dyn_buf(void);
+void *fk_avio_close_dyn_buf(void *avio);
+int fk_avio_dyn_buf_size(void *result);
+int fk_avio_dyn_buf_copy(void *result, uint8_t *out, int out_size);
+void fk_avio_dyn_buf_free(void *result);
+
+int fk_format_network_init(void);
+void fk_format_network_deinit(void);
+int fk_format_seek_file(void *ctx, int stream_index, fk_i64 min_ts, fk_i64 ts,
+                        fk_i64 max_ts, int flags);
+int fk_output_write_frame(void *ctx, void *packet);
+int fk_format_find_best_stream(void *ctx, int type, int wanted_stream, int related_stream);
+int fk_format_flush(void *ctx);
+int fk_format_metadata_count(void *ctx);
+const char *fk_format_metadata_key_at(void *ctx, int index);
+const char *fk_format_metadata_value_at(void *ctx, int index);
+const char *fk_format_metadata_get(void *ctx, const char *key);
+int fk_format_metadata_set(void *ctx, const char *key, const char *value);
+int fk_stream_metadata_count(void *stream);
+const char *fk_stream_metadata_key_at(void *stream, int index);
+const char *fk_stream_metadata_value_at(void *stream, int index);
+const char *fk_stream_metadata_get(void *stream, const char *key);
+int fk_stream_metadata_set(void *stream, const char *key, const char *value);
 
 void *fk_format_find_input_format(const char *name);
 void *fk_format_find_output_format(const char *name);
@@ -186,6 +302,7 @@ const char *fk_output_format_get_name(void *format);
 
 void *fk_input_open(const char *url, void *dict);
 void *fk_input_open_format(const char *url, const char *format_name, void *dict);
+void *fk_input_open_avio(void *avio, const char *format_name, void *dict);
 int fk_input_find_stream_info(void *ctx, void *dict);
 void fk_input_close(void *ctx);
 int fk_input_read_frame(void *ctx, void *packet);
@@ -198,6 +315,7 @@ fk_i64 fk_format_get_duration(void *ctx);
 const char *fk_format_get_format_name(void *ctx);
 
 void *fk_output_open(const char *format_name, const char *filename);
+void *fk_output_open_avio(const char *format_name, void *avio);
 int fk_output_write_header(void *ctx, void *dict);
 int fk_output_write_packet(void *ctx, void *packet);
 int fk_output_write_trailer(void *ctx);
@@ -214,14 +332,44 @@ int fk_stream_set_codecpar(void *stream, void *par);
 
 /* ==================== libavfilter ==================== */
 
+void *fk_filter_find_by_name(const char *name);
+const char *fk_filter_get_name(void *filter);
+const char *fk_filter_get_description(void *filter);
+int fk_filter_count(void);
+const char *fk_filter_name_at(int index);
+const char *fk_filter_description_at(int index);
+
 void *fk_graph_alloc(void);
 void fk_graph_free(void *graph);
 void *fk_graph_create_filter(void *graph, const char *name, const char *instance_name,
                              const char *args);
 int fk_graph_link(void *src, int src_pad, void *dst, int dst_pad);
 int fk_graph_config(void *graph);
+int fk_graph_parse(void *graph, const char *filters);
+void *fk_graph_get_filter(void *graph, const char *name);
+const char *fk_graph_dump(void *graph);
+void *fk_graph_segment_parse(void *graph, const char *filters);
+int fk_graph_segment_create_filters(void *segment);
+int fk_graph_segment_apply_opts(void *segment);
+int fk_graph_segment_init(void *segment);
+int fk_graph_segment_link(void *segment);
+int fk_graph_segment_apply(void *segment);
+void fk_graph_segment_free(void *segment);
 int fk_buffersrc_add_frame(void *src, void *frame);
+int fk_buffersrc_add_frame_flags(void *src, void *frame, int flags);
 int fk_buffersink_get_frame(void *sink, void *frame);
+int fk_buffersink_get_frame_flags(void *sink, void *frame, int flags);
+int fk_buffersink_get_media_type(void *sink);
+int fk_buffersink_get_format(void *sink);
+int fk_buffersink_get_time_base(void *sink, int *num, int *den);
+int fk_buffersink_get_frame_rate(void *sink, int *num, int *den);
+int fk_buffersink_get_width(void *sink);
+int fk_buffersink_get_height(void *sink);
+int fk_buffersink_get_sample_rate(void *sink);
+int fk_buffersink_get_channels(void *sink);
+int fk_buffersink_get_samples(void *sink, void *frame, int nb_samples);
+int fk_buffersink_get_sample_aspect_ratio(void *sink, int *num, int *den);
+void *fk_buffersink_get_ch_layout(void *sink);
 
 /* ==================== libswscale ==================== */
 
@@ -229,19 +377,63 @@ void *fk_sws_get_context(int src_width, int src_height, int src_format,
                          int dst_width, int dst_height, int dst_format, int flags);
 void fk_sws_free_context(void *ctx);
 int fk_sws_scale_frame(void *ctx, void *dst, void *src);
+int fk_sws_scale(void *ctx, void *dst, void *src);
+int fk_sws_frame_start(void *ctx, void *dst, void *src);
+int fk_sws_frame_setup(void *ctx, void *dst, void *src);
+void fk_sws_frame_end(void *ctx);
+int fk_sws_send_slice(void *ctx, int start, int height);
+int fk_sws_receive_slice(void *ctx, int start, int height);
+int fk_sws_receive_slice_alignment(void *ctx);
+int fk_sws_is_supported_input(int format);
+int fk_sws_is_supported_output(int format);
+int fk_sws_is_supported_endianness(int format);
+int fk_sws_test_format(int format, int output);
+int fk_sws_test_colorspace(int colorspace, int output);
+int fk_sws_test_primaries(int primaries, int output);
+int fk_sws_test_transfer(int transfer, int output);
+int fk_sws_test_frame(void *frame, int output);
+int fk_sws_get_colorspace(void *ctx, uint8_t *out, int out_size);
+int fk_sws_set_colorspace(void *ctx, int src_range, int dst_range, int brightness,
+                          int contrast, int saturation);
 
 /* ==================== libswresample ==================== */
 
 void *fk_swr_alloc_set_opts(int out_sample_rate, int out_format, int out_channels,
                             int in_sample_rate, int in_format, int in_channels);
+void *fk_swr_alloc_set_opts2(void *out_layout, int out_format, int out_rate,
+                             void *in_layout, int in_format, int in_rate);
 int fk_swr_init(void *ctx);
+int fk_swr_is_initialized(void *ctx);
+void fk_swr_close(void *ctx);
+int fk_swr_convert(void *ctx, void *out, int out_count, void *in, int in_count);
 int fk_swr_convert_frame(void *ctx, void *out, void *in);
 int fk_swr_get_out_samples(void *ctx, int in_samples);
+fk_i64 fk_swr_get_delay(void *ctx, fk_i64 base);
+int fk_swr_set_compensation(void *ctx, int sample_delta, int compensation_distance);
+int fk_swr_set_channel_mapping(void *ctx, const uint8_t *map_bytes, int count);
+int fk_swr_drop_output(void *ctx, int count);
+int fk_swr_inject_silence(void *ctx, int count);
+fk_i64 fk_swr_next_pts(void *ctx, fk_i64 pts);
+int fk_swr_config_frame(void *ctx, void *out, void *in);
 void fk_swr_free(void *ctx);
 
 /* ==================== libavdevice ==================== */
 
 void fk_device_register_all(void);
+void *fk_device_list_input_sources(void *device, const char *device_name, void *dict);
+void *fk_device_list_output_sinks(void *device, const char *device_name, void *dict);
+void *fk_device_list_devices(void *format_ctx);
+void fk_device_list_free(void *list);
+int fk_device_list_count(void *list);
+int fk_device_list_default(void *list);
+const char *fk_device_list_name(void *list, int index);
+const char *fk_device_list_description(void *list, int index);
+int fk_device_list_media_type_count(void *list, int index);
+int fk_device_list_media_type_at(void *list, int index, int media_index);
+int fk_device_app_to_dev_control_message(void *ctx, int type, const uint8_t *data, int data_size);
+int fk_device_dev_to_app_control_message(void *ctx, int type, const uint8_t *data, int data_size);
+const char *fk_avdevice_configuration(void);
+const char *fk_avdevice_license(void);
 
 #ifdef __cplusplus
 }

@@ -58,6 +58,7 @@ jobs:
       - name: Publish JVM, metadata and Apple native artifacts
         run: |
           MODULES="ffmpeg-kmp:bridge libavutil-kmp libavcodec-kmp libavformat-kmp libavfilter-kmp libswscale-kmp libswresample-kmp libavdevice-kmp ffmpeg-kmp"
+          APPLE_TARGETS="IosArm64 IosX64 IosSimulatorArm64 TvosArm64 TvosX64 TvosSimulatorArm64 WatchosArm64 WatchosDeviceArm64 WatchosX64 WatchosSimulatorArm64"
           TASKS=""
           for module in $MODULES; do
             TASKS="$TASKS :$module:publishKotlinMultiplatformPublicationToMavenCentralRepository"
@@ -66,6 +67,9 @@ jobs:
             TASKS="$TASKS :$module:publishMacosX64PublicationToMavenCentralRepository"
             TASKS="$TASKS :$module:publishJsPublicationToMavenCentralRepository"
             TASKS="$TASKS :$module:publishWasmJsPublicationToMavenCentralRepository"
+            for target in $APPLE_TARGETS; do
+              TASKS="$TASKS :$module:publish${target}PublicationToMavenCentralRepository"
+            done
           done
           ./gradlew --no-daemon --stacktrace $TASKS \
             -Psigning.keyId="${{ secrets.SIGNING_KEY_ID }}" \

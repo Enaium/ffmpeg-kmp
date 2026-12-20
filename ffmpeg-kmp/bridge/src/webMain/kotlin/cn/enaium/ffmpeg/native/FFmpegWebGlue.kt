@@ -37,6 +37,16 @@ internal expect object WebGlue {
     fun writeFile(path: String, value: ByteArray)
     fun deleteFile(path: String): Boolean
     fun exists(path: String): Boolean
+
+    fun registerAvio(
+        bufferSize: Int,
+        writeFlag: Boolean,
+        read: ((Int) -> String)?,
+        write: ((String) -> Int)?,
+        seek: ((Double, Int) -> Double)?,
+    ): Int
+
+    fun unregisterAvio(avio: Int)
 }
 
 /**
@@ -198,6 +208,63 @@ internal const val FFMPEG_WEB_GLUE_JS: String = """
     }
   };
 
+  const avioCallbacks = new Map();
+
+  const registerAvio = (bufferSize, writeFlag, readK, writeK, seekK) => {
+    const readPtr = readK ? M.addFunction((opaque, buf, size) => {
+      try {
+        const result = readK(size);
+        if (typeof result !== 'string') return M._fk_error_eio();
+        if (result.charAt(0) === 'E') return parseInt(result.slice(1), 10) | 0;
+        const data = decodeBase64(result.slice(1));
+        const count = Math.min(data.length, size);
+        if (count > 0) heap().set(data.subarray(0, count), buf);
+        return count;
+      } catch (error) {
+        return M._fk_error_eio();
+      }
+    }, 'iiii') : 0;
+    const writePtr = writeK ? M.addFunction((opaque, buf, size) => {
+      try {
+        return writeK(encodeBase64(heap().subarray(buf, buf + size))) | 0;
+      } catch (error) {
+        return M._fk_error_eio();
+      }
+    }, 'iiii') : 0;
+    const seekPtr = seekK ? M.addFunction((opaque, offset, whence) => {
+      try {
+        return Number(seekK(offset, whence));
+      } catch (error) {
+        return M._fk_error_eio();
+      }
+    }, 'didi') : 0;
+    const avio = M._fk_avio_alloc(
+      bufferSize,
+      writeFlag ? 1 : 0,
+      0,
+      readPtr,
+      writePtr,
+      seekPtr,
+    ) | 0;
+    if (!avio) {
+      if (readPtr) M.removeFunction(readPtr);
+      if (writePtr) M.removeFunction(writePtr);
+      if (seekPtr) M.removeFunction(seekPtr);
+      return 0;
+    }
+    avioCallbacks.set(avio, { readPtr, writePtr, seekPtr, readK, writeK, seekK });
+    return avio;
+  };
+
+  const unregisterAvio = (avio) => {
+    const entry = avioCallbacks.get(avio);
+    if (!entry) return;
+    avioCallbacks.delete(avio);
+    if (entry.readPtr) M.removeFunction(entry.readPtr);
+    if (entry.writePtr) M.removeFunction(entry.writePtr);
+    if (entry.seekPtr) M.removeFunction(entry.seekPtr);
+  };
+
   globalThis.__ffmpegWeb = {
     callInt,
     callDouble,
@@ -212,6 +279,10 @@ internal const val FFMPEG_WEB_GLUE_JS: String = """
     writeFile,
     deleteFile,
     exists,
+    addFunction: (fn, sig) => M.addFunction(fn, sig),
+    removeFunction: (ptr) => M.removeFunction(ptr),
+    registerAvio,
+    unregisterAvio,
   };
 }
 """

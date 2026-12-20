@@ -83,6 +83,26 @@ public class AvCodecContext private constructor(handle: Long) : AutoCloseable {
     public var sampleAspectRatio: AvRational
         get() = rational(AvCodecContextRationalField.SAMPLE_ASPECT_RATIO)
         set(value) { setRational(AvCodecContextRationalField.SAMPLE_ASPECT_RATIO, value) }
+    public fun setOption(name: String, value: String) {
+        AvError.check(FFmpegNative.optSet(handle, name, value), "av_opt_set($name)")
+    }
+
+    public fun option(name: String): String? = FFmpegNative.optGet(handle, name)
+
+    public fun setOption(name: String, value: Long) {
+        AvError.check(FFmpegNative.optSetInt(handle, name, value), "av_opt_set_int($name)")
+    }
+
+    public fun optionInt(name: String, fallback: Long = 0L): Long =
+        FFmpegNative.optGetInt(handle, name, fallback)
+
+    public fun setOption(name: String, value: Double) {
+        AvError.check(FFmpegNative.optSetDouble(handle, name, value), "av_opt_set_double($name)")
+    }
+
+    public fun optionDouble(name: String, fallback: Double = 0.0): Double =
+        FFmpegNative.optGetDouble(handle, name, fallback)
+
     public val extradata: ByteArray
         get() {
             val size = FFmpegNative.avctxExtradataSize(handle)

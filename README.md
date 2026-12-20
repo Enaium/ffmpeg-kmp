@@ -1,14 +1,7 @@
 # ffmpeg-kmp
 
 Kotlin Multiplatform bindings for [FFmpeg](https://ffmpeg.org/) 9.1 on the
-JVM, Android, Kotlin/Native and Android Native.
-
-FFmpeg is included as a Git submodule pinned to the `n9.1` commit. It is
-compiled from source for every target (static libraries, programs and docs
-disabled, portable C kernels) and driven through one stable C ABI
-([`jni/include/ffmpeg_kmp.h`](jni/include/ffmpeg_kmp.h)). The same ABI backs the
-JNI bridge and the Kotlin/Native cinterop, so both platforms share handle
-management, error codes and data copying.
+JVM, Android, Kotlin/Native, Android Native, Kotlin/JS and Kotlin/Wasm.
 
 Version scheme: **1.0.1-fixed.9.1.0** — `1.0.1` is the KMP module version and
 `9.1.0` is the pinned FFmpeg version.
@@ -18,58 +11,51 @@ Version scheme: **1.0.1-fixed.9.1.0** — `1.0.1` is the KMP module version and
 
 ## Artifacts
 
-| Artifact | Package | FFmpeg library |
-|---|---|---|
-| `ffmpeg-kmp` | `cn.enaium.ffmpeg` | aggregate: all seven bindings |
-| `libavutil-kmp` | `cn.enaium.ffmpeg.avutil` | `libavutil` |
-| `libavcodec-kmp` | `cn.enaium.ffmpeg.avcodec` | `libavcodec` |
-| `libavformat-kmp` | `cn.enaium.ffmpeg.avformat` | `libavformat` |
-| `libavfilter-kmp` | `cn.enaium.ffmpeg.avfilter` | `libavfilter` |
-| `libswscale-kmp` | `cn.enaium.ffmpeg.swscale` | `libswscale` |
-| `libswresample-kmp` | `cn.enaium.ffmpeg.swresample` | `libswresample` |
-| `libavdevice-kmp` | `cn.enaium.ffmpeg.avdevice` | `libavdevice` |
+| Maven artifact | FFmpeg library |
+|---|---|
+| `cn.enaium.ffmpeg:ffmpeg-kmp:1.0.1-fixed.9.1.0` | aggregate: all seven bindings |
+| `cn.enaium.ffmpeg:libavutil-kmp:1.0.1-fixed.9.1.0` | `libavutil` |
+| `cn.enaium.ffmpeg:libavcodec-kmp:1.0.1-fixed.9.1.0` | `libavcodec` |
+| `cn.enaium.ffmpeg:libavformat-kmp:1.0.1-fixed.9.1.0` | `libavformat` |
+| `cn.enaium.ffmpeg:libavfilter-kmp:1.0.1-fixed.9.1.0` | `libavfilter` |
+| `cn.enaium.ffmpeg:libswscale-kmp:1.0.1-fixed.9.1.0` | `libswscale` |
+| `cn.enaium.ffmpeg:libswresample-kmp:1.0.1-fixed.9.1.0` | `libswresample` |
+| `cn.enaium.ffmpeg:libavdevice-kmp:1.0.1-fixed.9.1.0` | `libavdevice` |
 
 `ffmpeg-kmp` is the aggregate: it re-exports the seven library bindings and the
-root-package type aliases. The shared JNI, Kotlin/Native and WebAssembly runtime
-lives in the internal `ffmpeg-kmp-bridge` artifact. Each `lib*-kmp` artifact
-contains its own binding API and depends on `ffmpeg-kmp-bridge` plus the
-libraries it builds on, so it stays independently addressable. The bridge is
-published as `cn.enaium.ffmpeg:ffmpeg-kmp-bridge:1.0.1-fixed.9.1.0` and is normally
-consumed transitively.
+root-package type aliases. Each `lib*-kmp` artifact can also be used
+independently.
 
-## Supported targets
+## Supported platforms
 
-The aggregate and the seven library artifacts depend on the internal
-`ffmpeg-kmp-bridge` coordinate; applications normally add only `ffmpeg-kmp` or
-the specific `lib*-kmp` they use.
+| Platform | Kotlin targets |
+|---|---|
+| JVM | `jvm` |
+| Android | `android` |
+| Android Native | `androidNativeArm64`, `androidNativeArm32`, `androidNativeX64`, `androidNativeX86` |
+| Linux | `linuxX64`, `linuxArm64` |
+| Windows | `mingwX64` |
+| macOS | `macosX64`, `macosArm64` |
+| iOS | `iosX64`, `iosArm64`, `iosSimulatorArm64` |
+| tvOS | `tvosX64`, `tvosArm64`, `tvosSimulatorArm64` |
+| watchOS | `watchosX64`, `watchosArm64`, `watchosDeviceArm64`, `watchosSimulatorArm64` |
+| Kotlin/JS | `js` |
+| Kotlin/Wasm | `wasmJs` |
 
-| Platform | Kotlin target | Native artifact |
-|---|---|---|
-| JVM | `jvm` | `ffmpeg-kmp-jni-jvm-{linux,darwin}-{x86_64,aarch64}`, `ffmpeg-kmp-jni-jvm-windows-x86_64` |
-| Android | `android` | AAR with `libffmpeg_jni.so` for `arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64` |
-| Android Native | `androidNativeArm64`, `androidNativeArm32`, `androidNativeX64`, `androidNativeX86` | merged static archive in the cinterop klib |
-| Linux | `linuxX64`, `linuxArm64` | merged static archive in the cinterop klib |
-| Windows | `mingwX64` | merged static archive in the cinterop klib |
-| macOS | `macosX64`, `macosArm64` | merged static archive in the cinterop klib |
-| Kotlin/JS | `js` | embedded Emscripten WebAssembly module |
-| Kotlin/Wasm | `wasmJs` | embedded Emscripten WebAssembly module |
+JVM dependencies resolve the matching native library for the host OS and
+architecture automatically. Android packages `libffmpeg_jni.so` for
+`arm64-v8a`, `armeabi-v7a`, `x86` and `x86_64`.
 
-JVM consumers receive all five per-OS/arch JNI artifacts; `FFmpegJniLoader`
-extracts the matching `.so`/`.dylib`/`.dll` from the classpath. Android loads
-the AAR's jniLibs by name.
-
-Encoders/decoders, muxers/demuxers, filters and protocols are the full sets
-built into FFmpeg with `--disable-autodetect`; no external libraries (x264,
-OpenSSL, zlib, …) are linked. macOS enables `avfoundation` and Windows enables
-`dshow`, both built from FFmpeg itself.
+The bindings expose the encoders/decoders, muxers/demuxers, filters and
+protocols built into FFmpeg. No external libraries (x264, OpenSSL, zlib, …) are
+linked. macOS includes `avfoundation` and Windows includes `dshow`.
 
 ### Web targets
 
-`js` and `wasmJs` embed an Emscripten build of FFmpeg (no network, portable C)
-in the klib. The runtime and wasm binary are instantiated synchronously on the
-first API call, so the public API is blocking on Node and in the browser just
-like on the other targets. FFmpeg has no native file system in WebAssembly;
-`libavformat` uses Emscripten's MEMFS, exposed through `FFmpegWeb`:
+WebAssembly targets run FFmpeg in memory with no network access. The public API
+is blocking on Node and in the browser just like on the other targets. FFmpeg
+has no native file system in WebAssembly; `libavformat` uses an in-memory file
+system exposed through `FFmpegWeb`:
 
 ```kotlin
 import cn.enaium.ffmpeg.*
@@ -89,14 +75,10 @@ AvFormatContext.createOutput("mp4", recording).use { /* mux packets */ }
 val mp4 = FFmpegWeb.readFile(recording)
 ```
 
-Emscripten and Node are only needed to build or test the web artifacts. The
-embedded module makes the published klib self-contained at runtime; no extra
-`fetch`, script tag or asynchronous initialization is required.
-
 ### npm packages
 
-Plain JavaScript and TypeScript consumers can use the same Emscripten builds
-from npm. Each FFmpeg library has its own package, plus the aggregate package:
+Plain JavaScript and TypeScript consumers can use FFmpeg from npm. Each FFmpeg
+library has its own package, plus the aggregate package:
 
 | npm package | initializer | exported C ABI |
 |---|---|---|
@@ -129,22 +111,9 @@ default initializer reads both files relative to the installed module; pass
 `{ runtime, wasm }` to override either with a URL, path, `URL`, `Uint8Array` or
 `ArrayBuffer`. The returned table exposes the `fk_*` C ABI through `callInt`,
 `callDouble`, the string/byte helpers and the MEMFS helpers (`readFile`,
-`writeFile`, `deleteFile`, `exists`).
-
-Staging and publishing:
-
-```bash
-./gradlew :ffmpeg-kmp:assembleWasmNpm  # stages build/npm/<package-name>
-./gradlew :ffmpeg-kmp:publishWasmNpm   # publishes all eight packages
-# or one package:
-./gradlew :ffmpeg-kmp:publishWasmNpmLibavcodec
-```
-
-`publishWasmNpm` publishes each package separately. The token is read from
-`npm.publish.key` in `~/.gradle/gradle.properties` (or
-`-Pnpm.publish.key=<token>`); the packages are published from a local machine,
-not by the CI publish workflow. The packages use the same
-`1.0.1-fixed.9.1.0` version and are published with the `latest` tag.
+`writeFile`, `deleteFile`, `exists`). `addFunction(fn, signature)` and
+`removeFunction(pointer)` expose Emscripten's function table for low-level
+`fk_avio_alloc` callbacks.
 
 ## Using the library
 
@@ -156,6 +125,71 @@ dependencies {
     implementation("cn.enaium.ffmpeg:libavformat-kmp:1.0.1-fixed.9.1.0")
 }
 ```
+
+### Custom AVIO (memory and callbacks)
+
+`AvioContext` supplies a custom `AVIOContext` backed by Kotlin callbacks, so
+demuxing and muxing can work with memory buffers or application-defined IO
+instead of a path:
+
+```kotlin
+import cn.enaium.ffmpeg.*
+
+val output = mutableListOf<Byte>()
+AvioContext.create(
+    write = true,
+    writeCallback = AvioWriteCallback { bytes ->
+        bytes.forEach(output::add)
+        bytes.size
+    },
+).use { avio ->
+    AvFormatContext.createOutput("mpegts", avio).use { context ->
+        // create streams before writeHeader()
+        context.writeHeader()
+        // context.writePacket(packet)
+        context.writeTrailer()
+        avio.flush()
+    }
+}
+
+val data = output.toByteArray()
+var position = 0
+AvioContext.create(
+    read = AvioReadCallback { buffer ->
+        if (position >= data.size) {
+            AvError.EOF
+        } else {
+            val count = minOf(buffer.size, data.size - position)
+            data.copyInto(buffer, 0, position, position + count)
+            position += count
+            count
+        }
+    },
+    seek = AvioSeekCallback { offset, whence ->
+        val next = when (whence and 0xFFFF) {
+            AvioSeekWhence.SET -> offset
+            AvioSeekWhence.CUR -> position.toLong() + offset
+            AvioSeekWhence.END -> data.size.toLong() + offset
+            else -> -1L
+        }
+        if (whence == AvioSeekWhence.SIZE) data.size.toLong()
+        else if (next in 0..data.size) { position = next.toInt(); next }
+        else -1L
+    },
+).use { avio ->
+    AvFormatContext.openInput(avio, "mpegts").use { context ->
+        context.findStreamInfo()
+        // read packets from context
+    }
+}
+```
+
+`read` fills the supplied buffer and returns the number of bytes read (or
+`AvError.EOF`/another negative `AVERROR`). `writeCallback` returns the number of
+bytes consumed or a negative error. `seek` returns the new position or
+`AvioSeekWhence.SIZE`. Close the `AvFormatContext` before closing its
+`AvioContext`. When a custom `AVIOContext` is used, `AvFormatContext.close()`
+does not free it.
 
 ### Decoding
 
@@ -257,6 +291,61 @@ SwrContext.create(
 ).use { resampler -> resampler.convert(outputFrame, inputFrame) }
 ```
 
+### Extended bindings
+
+Beyond the high-level encode/decode/mux paths, each library exposes the
+lower-level FFmpeg APIs:
+
+- **libavutil** — `AvBufferRef` (allocation, refcounts, writable copies),
+  `AvChannelLayout` (default/parsed layouts, descriptions, comparison),
+  `AvImage`/`AvSamples` size and format helpers, and `av_opt_*` accessors via
+  `setOption`/`option` on contexts.
+- **libavcodec** — packet references, clone/copy, timestamps and typed side
+  data (`setSideData`/`sideData`/`removeSideData`), `AvBSFContext`
+  bitstream filters, `AvCodecParser`, and codec options.
+- **libavformat** — `AvioContext` custom callbacks, `AvioContext.open()` and
+  dynamic output buffers (`createDynamicBuffer()`/`finishDynamic()`),
+  `AvFormat.networkInit()`, `seekFile()`, `findBestStream()`, `flush()`,
+  `writeFrame()`, and context/stream metadata maps.
+- **libavfilter** — filter lookup/enumeration (`AvFilter.find`/`all`),
+  complete graph parsing (`graph.parse(...)`), instance lookup/dump,
+  `AvFilterGraphSegment` create/apply steps, buffersrc flags/EOF flushing, and
+  buffersink frame/sample sinks plus media type, dimensions, format, frame rate,
+  time base, aspect ratio and channel-layout queries.
+- **libswscale** — capability queries (`Sws.isSupported*`, `Sws.test*`),
+  colorspace details, raw `sws_scale`, and slice-based frame processing.
+- **libswresample** — resampler creation from explicit `AvChannelLayout`s,
+  raw `swr_convert`, delay/next-PTS, compensation, channel mapping, dropped
+  output and silence injection.
+- **libavdevice** — input/output device enumeration (`listInputSources`,
+  `listOutputSinks`, `listDevices`) and `app_to_dev`/`dev_to_app` control
+  messages.
+
+```kotlin
+// Context and stream metadata; pass null to remove a key.
+context.setMetadata("title", "camera recording")
+context.setMetadata("comment", null)
+
+// Bitstream filters and parsers.
+val bsf = AvBSFContext.create("null")
+bsf.setCodecParameters(stream.codecParameters)
+bsf.init()
+
+AvCodecParser.create(codec).use { parser ->
+    AvCodecContext.create(codec).use { codecContext ->
+        val parsed = parser.parse(packetBytes, codecContext)
+    }
+}
+
+// Parse a labelled filtergraph and retrieve a named instance.
+AvFilterGraph.create().use { graph ->
+    graph.parse("color@src=red:s=320x240:r=25[out];[out]buffersink@sink")
+    graph.configure()
+    val sink = graph.getFilter("buffersink@sink")
+    // graph.getFrame(sink)
+}
+```
+
 All native objects implement `AutoCloseable` and are released by `use { }` /
 `close()`. Packets written with `AvFormatContext.writePacket` are consumed by
 the muxer; every other frame/packet stays owned by the caller.
@@ -294,82 +383,15 @@ camera-kmp I420 frame
 
 The UI exposes resolution, camera/test-pattern source, filter, scale, bitrate,
 a record checkbox and a container/muxer selector. The browser build starts with
-the synthetic pattern and loads FFmpeg through the async npm runtime before the
-Kotlin/Wasm module starts; camera capture remains selectable when the page is
-served over HTTPS/localhost. The example only offers filters that exist in an LGPL
-build (`hflip`, `vflip`, `negate`, `gblur`, `hue`, `edgedetect`); GPL-only
-filters such as `boxblur` and `eq` are not compiled because FFmpeg is built
-without `--enable-gpl`. Recording files are written under the process working
-directory on desktop and under the app-specific external files directory on
-Android.
-
-```bash
-# Windowed desktop app
-./gradlew :examples:camera-ffmpeg:jvmRun
-./gradlew :examples:camera-ffmpeg:runDebugExecutableMacosArm64
-
-# Headless pipeline (CI): 30 synthetic frames, negate + 50% scale + MP4
-./gradlew :examples:camera-ffmpeg:jvmRun \
-  --args="--headless --frames=30 --source=synthetic --filter=negate --scale=50 --record --container=matroska"
-
-# Android APK (SDLActivity + native libmain.so)
-./gradlew :examples:camera-ffmpeg:android:assembleDebug
-
-# Browser app (SDL3 + ImGui rendered into a canvas)
-./gradlew :examples:camera-ffmpeg:wasmJsBrowserDevelopmentRun
-# production files:
-./gradlew :examples:camera-ffmpeg:wasmJsBrowserDistribution
-python3 -m http.server 8080 --directory examples/camera-ffmpeg/build/dist/wasmJs/productionExecutable
-```
-
-The JVM target requires JDK 22 or newer because `camera-kmp`'s desktop backend uses the
-Foreign Function & Memory API. The native entry point reads
-`CAMERA_FFMPEG_*` environment variables; the JVM entry point accepts the same
-options as `--frames`, `--source`, `--filter`, `--scale`, `--record`,
-`--record-path`, `--container`, etc.
-
-## Building from source
-
-```bash
-git submodule update --init --recursive
-./gradlew jvmTest macosArm64Test
-./gradlew jsNodeTest wasmJsNodeTest   # needs Emscripten
-./gradlew :ffmpeg-kmp:assembleWasmNpm # stages the npm package
-./gradlew :examples:camera-ffmpeg:wasmJsBrowserDistribution # browser UI
-```
-
-The WebAssembly build auto-detects a Python 3.10+ interpreter and passes it to
-Emscripten as `EMSDK_PYTHON`; set that variable explicitly when several Python
-installations are present. The FFmpeg build runs `configure` and `make` for the
-requested target under `build/ffmpeg/<target>`; the C shim and JNI library are
-built by CMake under the JNI artifact's build directory. Flags used for every target:
-
-```
---disable-programs --disable-doc --disable-debug
---enable-static --disable-shared --enable-pic
---disable-autodetect --disable-asm
---enable-avdevice --enable-avfilter --enable-swscale --enable-swresample
-```
-
-`--disable-asm` keeps one portable C code path and removes NASM from the build
-requirements. Cross builds use the host's `aarch64-linux-gnu-gcc`,
-`x86_64-w64-mingw32-gcc` or the Android NDK clang wrappers. Windows hosts run
-the configure script through MSYS2/Git Bash.
-
-## CI
-
-- [`.github/workflows/test.yml`](.github/workflows/test.yml) runs JVM, native,
-  JS/Wasm and Android host tests plus the examples on macOS, Linux and Windows.
-- [`.github/workflows/publish.yml`](.github/workflows/publish.yml) publishes
-  every Maven Central artifact from the runner that can build it. The npm
-  package is published locally with `:ffmpeg-kmp:publishWasmNpm`.
-
-Both workflows are manual (`workflow_dispatch`). Maven publishing requires
-`MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD`, `SIGNING_KEY`,
-`SIGNING_KEY_ID` and `SIGNING_PASSWORD` repository secrets.
+the synthetic pattern; camera capture remains selectable when the page is
+served over HTTPS/localhost. The example only offers filters that exist in an
+LGPL build (`hflip`, `vflip`, `negate`, `gblur`, `hue`, `edgedetect`); GPL-only
+filters such as `boxblur` and `eq` are not included. Recording files are written
+under the process working directory on desktop and under the app-specific
+external files directory on Android.
 
 ## License
 
 The bindings are licensed under **LGPL-2.1-or-later**, matching an FFmpeg build
 without GPL-only components. FFmpeg itself is licensed under the LGPL 2.1+; see
-the submodule's `COPYING.LGPLv2.1` and `LICENSE.md`.
+FFmpeg's `COPYING.LGPLv2.1` and `LICENSE.md`.

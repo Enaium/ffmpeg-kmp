@@ -38,13 +38,16 @@ int fcntl64(int fd, int cmd, ...) {
 #endif
 
 #include <libavcodec/avcodec.h>
+#include <libavcodec/bsf.h>
 #include <libavdevice/avdevice.h>
 #include <libavfilter/avfilter.h>
 #include <libavfilter/buffersink.h>
 #include <libavfilter/buffersrc.h>
 #include <libavformat/avformat.h>
+#include <libavutil/buffer.h>
 #include <libavutil/channel_layout.h>
 #include <libavutil/dict.h>
+#include <libavutil/opt.h>
 #include <libavutil/error.h>
 #include <libavutil/frame.h>
 #include <libavutil/imgutils.h>
@@ -127,6 +130,14 @@ static _Thread_local int fk_last_error_value = 0;
 
 static void fk_set_last_error(int error) { fk_last_error_value = error; }
 
+static _Thread_local char *fk_string_buffer = NULL;
+
+static const char *fk_keep_string(char *value) {
+    av_free(fk_string_buffer);
+    fk_string_buffer = value;
+    return value;
+}
+
 static AVDictionary **fk_dict_options(void *dict) {
     return dict ? &((fk_dict *)dict)->value : NULL;
 }
@@ -157,6 +168,7 @@ void fk_log_message(int level, const char *message) {
 
 int fk_error_eagain(void) { return AVERROR(EAGAIN); }
 int fk_error_eof(void) { return AVERROR_EOF; }
+int fk_error_eio(void) { return AVERROR(EIO); }
 
 const char *fk_error_string(int error) {
     static _Thread_local char buffer[AV_ERROR_MAX_STRING_SIZE];
@@ -341,6 +353,263 @@ int fk_frame_write_plane(void *frame, int plane, const uint8_t *data, int data_s
     if (data_size < size) size = data_size;
     if (size > 0) memcpy(dst, data, (size_t)size);
     return size;
+}
+
+/* ==================== AVBuffer, channel layouts, image/samples and options ==================== */
+
+void *fk_buffer_alloc(int size) {
+    if (size < 0) {
+        fk_set_last_error(AVERROR(EINVAL));
+        return NULL;
+    }
+    AVBufferRef *ref = av_buffer_alloc((size_t)size);
+    if (!ref) fk_set_last_error(AVERROR(ENOMEM));
+    return ref;
+}
+
+void *fk_buffer_allocz(int size) {
+    if (size < 0) {
+        fk_set_last_error(AVERROR(EINVAL));
+        return NULL;
+    }
+    AVBufferRef *ref = av_buffer_allocz((size_t)size);
+    if (!ref) fk_set_last_error(AVERROR(ENOMEM));
+    return ref;
+}
+
+void *fk_buffer_ref(void *ref) {
+    if (!ref) return NULL;
+    AVBufferRef *result = av_buffer_ref(ref);
+    if (!result) fk_set_last_error(AVERROR(ENOMEM));
+    return result;
+}
+
+void fk_buffer_unref(void *ref) {
+    AVBufferRef *r = ref;
+    if (r) av_buffer_unref(&r);
+}
+
+int fk_buffer_is_writable(void *ref) {
+    return ref && av_buffer_is_writable(ref);
+}
+
+void *fk_buffer_make_writable(void *ref) {
+    if (!ref) {
+        fk_set_last_error(AVERROR(EINVAL));
+        return NULL;
+    }
+    AVBufferRef *r = ref;
+    int ret = av_buffer_make_writable(&r);
+    if (ret < 0) {
+        fk_set_last_error(ret);
+        return NULL;
+    }
+    return r;
+}
+
+int fk_buffer_get_size(void *ref) {
+    return ref ? ((AVBufferRef *)ref)->size : 0;
+}
+
+int fk_buffer_copy_data(void *ref, uint8_t *out, int out_size) {
+    AVBufferRef *r = ref;
+    if (!r || !out || out_size < 0) return AVERROR(EINVAL);
+    int size = r->size;
+    if (size > out_size) size = out_size;
+    if (size > 0 && r->data) memcpy(out, r->data, (size_t)size);
+    return size;
+}
+
+int fk_buffer_write_data(void *ref, const uint8_t *data, int size) {
+    AVBufferRef *r = ref;
+    if (!r || !data || size < 0 || !av_buffer_is_writable(r)) return AVERROR(EACCES);
+    if (size > r->size) size = r->size;
+    if (size > 0) memcpy(r->data, data, (size_t)size);
+    return size;
+}
+
+void *fk_channel_layout_create(void) {
+    AVChannelLayout *layout = av_mallocz(sizeof(*layout));
+    if (!layout) fk_set_last_error(AVERROR(ENOMEM));
+    return layout;
+}
+
+void fk_channel_layout_free(void *layout) {
+    AVChannelLayout *l = layout;
+    if (!l) return;
+    av_channel_layout_uninit(l);
+    av_free(l);
+}
+
+int fk_channel_layout_default(void *layout, int channels) {
+    AVChannelLayout *l = layout;
+    if (!l || channels <= 0) return AVERROR(EINVAL);
+    av_channel_layout_uninit(l);
+    av_channel_layout_default(l, channels);
+    return 0;
+}
+
+int fk_channel_layout_from_string(void *layout, const char *value) {
+    AVChannelLayout *l = layout;
+    if (!l || !value) return AVERROR(EINVAL);
+    av_channel_layout_uninit(l);
+    int ret = av_channel_layout_from_string(l, value);
+    if (ret < 0) {
+        av_channel_layout_uninit(l);
+        fk_set_last_error(ret);
+    }
+    return ret;
+}
+
+int fk_channel_layout_copy(void *dst, void *src) {
+    if (!dst || !src) return AVERROR(EINVAL);
+    return av_channel_layout_copy(dst, src);
+}
+
+void *fk_channel_layout_clone(void *src) {
+    if (!src) return NULL;
+    AVChannelLayout *copy = av_mallocz(sizeof(*copy));
+    if (!copy) {
+        fk_set_last_error(AVERROR(ENOMEM));
+        return NULL;
+    }
+    int ret = av_channel_layout_copy(copy, src);
+    if (ret < 0) {
+        av_channel_layout_uninit(copy);
+        av_free(copy);
+        fk_set_last_error(ret);
+        return NULL;
+    }
+    return copy;
+}
+
+int fk_channel_layout_compare(void *a, void *b) {
+    if (!a || !b) return AVERROR(EINVAL);
+    return av_channel_layout_compare(a, b);
+}
+
+int fk_channel_layout_get_channels(void *layout) {
+    return layout ? ((AVChannelLayout *)layout)->nb_channels : 0;
+}
+
+int fk_channel_layout_is_valid(void *layout) {
+    return layout ? av_channel_layout_check(layout) : 0;
+}
+
+const char *fk_channel_layout_describe(void *layout) {
+    if (!layout) return NULL;
+    char *buffer = av_malloc(4096);
+    if (!buffer) {
+        fk_set_last_error(AVERROR(ENOMEM));
+        return NULL;
+    }
+    int ret = av_channel_layout_describe(layout, buffer, 4096);
+    if (ret < 0) {
+        av_free(buffer);
+        fk_set_last_error(ret);
+        return NULL;
+    }
+    return fk_keep_string(buffer);
+}
+
+int fk_channel_layout_channel_at(void *layout, int index) {
+    if (!layout || index < 0) return AVERROR(EINVAL);
+    return (int)av_channel_layout_channel_from_index(layout, (unsigned)index);
+}
+
+int fk_channel_layout_index_of_channel(void *layout, int channel) {
+    if (!layout) return AVERROR(EINVAL);
+    return av_channel_layout_index_from_channel(layout, (enum AVChannel)channel);
+}
+
+int fk_image_get_buffer_size(int format, int width, int height, int align) {
+    return av_image_get_buffer_size((enum AVPixelFormat)format, width, height, align);
+}
+
+int fk_image_check_size(int width, int height) {
+    return av_image_check_size((unsigned)width, (unsigned)height, 0, NULL);
+}
+
+int fk_image_get_linesize(int format, int width, int plane) {
+    int linesizes[4] = {0, 0, 0, 0};
+    if (plane < 0 || plane >= 4) return AVERROR(EINVAL);
+    int ret = av_image_fill_linesizes(linesizes, (enum AVPixelFormat)format, width);
+    if (ret < 0) return ret;
+    return linesizes[plane];
+}
+
+int fk_image_get_bits_per_pixel(int format) {
+    const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get((enum AVPixelFormat)format);
+    return desc ? av_get_bits_per_pixel(desc) : -1;
+}
+
+int fk_samples_get_buffer_size(int channels, int nb_samples, int format, int align) {
+    int linesize = 0;
+    return av_samples_get_buffer_size(&linesize, channels, nb_samples,
+                                      (enum AVSampleFormat)format, align);
+}
+
+int fk_sample_fmt_is_planar(int format) {
+    return av_sample_fmt_is_planar((enum AVSampleFormat)format);
+}
+
+int fk_get_packed_sample_fmt(int format) {
+    return (int)av_get_packed_sample_fmt((enum AVSampleFormat)format);
+}
+
+int fk_get_planar_sample_fmt(int format) {
+    return (int)av_get_planar_sample_fmt((enum AVSampleFormat)format);
+}
+
+int fk_opt_set(void *obj, const char *name, const char *value) {
+    if (!obj || !name) return AVERROR(EINVAL);
+    return av_opt_set(obj, name, value, 0);
+}
+
+const char *fk_opt_get(void *obj, const char *name) {
+    if (!obj || !name) return NULL;
+    uint8_t *value = NULL;
+    int ret = av_opt_get(obj, name, 0, &value);
+    if (ret < 0) {
+        av_free(value);
+        fk_set_last_error(ret);
+        return NULL;
+    }
+    return fk_keep_string((char *)value);
+}
+
+int fk_opt_set_int(void *obj, const char *name, fk_i64 value) {
+    if (!obj || !name) return AVERROR(EINVAL);
+    return av_opt_set_int(obj, name, (int64_t)value, 0);
+}
+
+fk_i64 fk_opt_get_int(void *obj, const char *name, fk_i64 fallback) {
+    if (!obj || !name) return fallback;
+    int64_t value = 0;
+    int ret = av_opt_get_int(obj, name, 0, &value);
+    if (ret < 0) return fallback;
+    return (fk_i64)value;
+}
+
+int fk_opt_set_double(void *obj, const char *name, double value) {
+    if (!obj || !name) return AVERROR(EINVAL);
+    return av_opt_set_double(obj, name, value, 0);
+}
+
+double fk_opt_get_double(void *obj, const char *name, double fallback) {
+    if (!obj || !name) return fallback;
+    double value = 0.0;
+    int ret = av_opt_get_double(obj, name, 0, &value);
+    if (ret < 0) return fallback;
+    return value;
+}
+
+void fk_opt_set_defaults(void *obj) {
+    if (obj) av_opt_set_defaults(obj);
+}
+
+void fk_opt_free(void *obj) {
+    if (obj) av_opt_free(obj);
 }
 
 /* ==================== libavcodec ==================== */
@@ -590,6 +859,79 @@ void fk_packet_rescale_ts(void *packet, int src_num, int src_den, int dst_num, i
     av_packet_rescale_ts(packet, (AVRational){src_num, src_den}, (AVRational){dst_num, dst_den});
 }
 
+int fk_packet_ref(void *dst, void *src) {
+    if (!dst || !src) return AVERROR(EINVAL);
+    return av_packet_ref(dst, src);
+}
+
+int fk_packet_copy_props(void *dst, void *src) {
+    if (!dst || !src) return AVERROR(EINVAL);
+    return av_packet_copy_props(dst, src);
+}
+
+void fk_packet_move_ref(void *dst, void *src) {
+    if (!dst || !src) return;
+    av_packet_move_ref(dst, src);
+}
+
+void *fk_packet_clone(void *src) {
+    if (!src) return NULL;
+    return av_packet_clone(src);
+}
+
+int fk_packet_make_refcounted(void *packet) {
+    if (!packet) return AVERROR(EINVAL);
+    return av_packet_make_refcounted(packet);
+}
+
+int fk_packet_make_writable(void *packet) {
+    if (!packet) return AVERROR(EINVAL);
+    return av_packet_make_writable(packet);
+}
+
+int fk_packet_set_side_data(void *packet, int type, const uint8_t *data, int size) {
+    AVPacket *p = packet;
+    if (!p || size < 0 || (size > 0 && !data)) return AVERROR(EINVAL);
+    uint8_t *dst = av_packet_new_side_data(p, (enum AVPacketSideDataType)type, (size_t)size);
+    if (!dst) return AVERROR(ENOMEM);
+    if (size > 0) memcpy(dst, data, (size_t)size);
+    return 0;
+}
+
+int fk_packet_get_side_data_size(void *packet, int type) {
+    if (!packet) return AVERROR(EINVAL);
+    size_t size = 0;
+    av_packet_get_side_data(packet, (enum AVPacketSideDataType)type, &size);
+    return (int)size;
+}
+
+int fk_packet_copy_side_data(void *packet, int type, uint8_t *out, int out_size) {
+    if (!packet || !out || out_size < 0) return AVERROR(EINVAL);
+    size_t size = 0;
+    const uint8_t *data = av_packet_get_side_data(packet, (enum AVPacketSideDataType)type, &size);
+    if (!data) return 0;
+    if (size > (size_t)out_size) size = (size_t)out_size;
+    if (size > 0) memcpy(out, data, size);
+    return (int)size;
+}
+
+int fk_packet_remove_side_data(void *packet, int type) {
+    if (!packet) return AVERROR(EINVAL);
+    return av_packet_shrink_side_data(packet, (enum AVPacketSideDataType)type, 0);
+}
+
+const char *fk_packet_side_data_name(int type) {
+    return av_packet_side_data_name((enum AVPacketSideDataType)type);
+}
+
+fk_i64 fk_packet_get_pos(void *packet) {
+    return packet ? ((AVPacket *)packet)->pos : 0;
+}
+
+void fk_packet_set_pos(void *packet, fk_i64 pos) {
+    if (packet) ((AVPacket *)packet)->pos = pos;
+}
+
 void *fk_codecpar_alloc(void) { return avcodec_parameters_alloc(); }
 
 void fk_codecpar_free(void *par) {
@@ -720,7 +1062,380 @@ int fk_codecpar_copy_extradata(void *par, uint8_t *out, int out_size) {
     return size;
 }
 
+void *fk_bsf_find_by_name(const char *name) {
+    return name ? (void *)av_bsf_get_by_name(name) : NULL;
+}
+
+const char *fk_bsf_get_name(void *filter) {
+    return filter ? ((AVBitStreamFilter *)filter)->name : NULL;
+}
+
+void *fk_bsf_alloc(void *filter) {
+    if (!filter) return NULL;
+    AVBSFContext *ctx = NULL;
+    int ret = av_bsf_alloc(filter, &ctx);
+    if (ret < 0) {
+        fk_set_last_error(ret);
+        return NULL;
+    }
+    return ctx;
+}
+
+void fk_bsf_free(void *ctx) {
+    AVBSFContext *c = ctx;
+    if (c) av_bsf_free(&c);
+}
+
+int fk_bsf_init(void *ctx) {
+    return ctx ? av_bsf_init(ctx) : AVERROR(EINVAL);
+}
+
+int fk_bsf_send_packet(void *ctx, void *packet) {
+    return ctx ? av_bsf_send_packet(ctx, packet) : AVERROR(EINVAL);
+}
+
+int fk_bsf_receive_packet(void *ctx, void *packet) {
+    return (ctx && packet) ? av_bsf_receive_packet(ctx, packet) : AVERROR(EINVAL);
+}
+
+void fk_bsf_flush(void *ctx) {
+    if (ctx) av_bsf_flush(ctx);
+}
+
+int fk_bsf_set_codec_parameters(void *ctx, void *par) {
+    AVBSFContext *c = ctx;
+    if (!c || !par || !c->par_in) return AVERROR(EINVAL);
+    return avcodec_parameters_copy(c->par_in, par);
+}
+
+void *fk_bsf_get_codec_parameters(void *ctx, int output) {
+    AVBSFContext *c = ctx;
+    if (!c) return NULL;
+    return output ? c->par_out : c->par_in;
+}
+
+void *fk_parser_init(int codec_id) {
+    return av_parser_init(codec_id);
+}
+
+void fk_parser_close(void *parser) {
+    if (parser) av_parser_close(parser);
+}
+
+int fk_parser_parse(void *parser, void *avctx, const uint8_t *data, int data_size,
+                    uint8_t *out, int out_size) {
+    if (!parser || !avctx || data_size < 0 || out_size < 0 || (data_size > 0 && !data)) {
+        return AVERROR(EINVAL);
+    }
+    uint8_t *input = NULL;
+    if (data_size > 0) {
+        input = av_mallocz((size_t)data_size + AV_INPUT_BUFFER_PADDING_SIZE);
+        if (!input) return AVERROR(ENOMEM);
+        memcpy(input, data, (size_t)data_size);
+    }
+    uint8_t *outbuf = NULL;
+    int outbuf_size = 0;
+    int ret = av_parser_parse2(parser, avctx, &outbuf, &outbuf_size,
+                               input, data_size, AV_NOPTS_VALUE, AV_NOPTS_VALUE, 0);
+    av_free(input);
+    if (ret < 0) return ret;
+    if (outbuf_size > out_size) return AVERROR(ENOSPC);
+    if (outbuf_size > 0 && out && outbuf) memcpy(out, outbuf, (size_t)outbuf_size);
+    return outbuf_size;
+}
+
 /* ==================== libavformat ==================== */
+
+typedef struct fk_avio_ops {
+    void *opaque;
+    fk_avio_read_cb read_cb;
+    fk_avio_write_cb write_cb;
+    fk_avio_seek_cb seek_cb;
+} fk_avio_ops;
+
+static int fk_avio_read_trampoline(void *opaque, uint8_t *buf, int buf_size) {
+    fk_avio_ops *ops = opaque;
+    if (!ops || !ops->read_cb) return AVERROR(EINVAL);
+    return ops->read_cb(ops->opaque, buf, buf_size);
+}
+
+static int fk_avio_write_trampoline(void *opaque, const uint8_t *buf, int buf_size) {
+    fk_avio_ops *ops = opaque;
+    if (!ops || !ops->write_cb) return AVERROR(EINVAL);
+    return ops->write_cb(ops->opaque, buf, buf_size);
+}
+
+static int64_t fk_avio_seek_trampoline(void *opaque, int64_t offset, int whence) {
+    fk_avio_ops *ops = opaque;
+    if (!ops || !ops->seek_cb) return AVERROR(ENOSYS);
+    return (int64_t)ops->seek_cb(ops->opaque, (fk_i64)offset, whence);
+}
+
+void *fk_avio_alloc(int buffer_size, int write_flag, void *opaque,
+                    fk_avio_read_cb read_cb, fk_avio_write_cb write_cb,
+                    fk_avio_seek_cb seek_cb) {
+    if (buffer_size <= 0) {
+        fk_set_last_error(AVERROR(EINVAL));
+        return NULL;
+    }
+    fk_avio_ops *ops = av_mallocz(sizeof(*ops));
+    if (!ops) {
+        fk_set_last_error(AVERROR(ENOMEM));
+        return NULL;
+    }
+    ops->opaque = opaque;
+    ops->read_cb = read_cb;
+    ops->write_cb = write_cb;
+    ops->seek_cb = seek_cb;
+
+    unsigned char *buffer = av_malloc((size_t)buffer_size);
+    if (!buffer) {
+        av_free(ops);
+        fk_set_last_error(AVERROR(ENOMEM));
+        return NULL;
+    }
+    AVIOContext *ctx = avio_alloc_context(
+        buffer,
+        buffer_size,
+        write_flag ? 1 : 0,
+        ops,
+        read_cb ? fk_avio_read_trampoline : NULL,
+        write_cb ? fk_avio_write_trampoline : NULL,
+        seek_cb ? fk_avio_seek_trampoline : NULL);
+    if (!ctx) {
+        av_free(buffer);
+        av_free(ops);
+        fk_set_last_error(AVERROR(ENOMEM));
+        return NULL;
+    }
+    return ctx;
+}
+
+void fk_avio_free(void *avio) {
+    AVIOContext *ctx = avio;
+    if (!ctx) return;
+    fk_avio_ops *ops = ctx->opaque;
+    unsigned char *buffer = ctx->buffer;
+    avio_context_free(&ctx);
+    av_free(buffer);
+    av_free(ops);
+}
+
+void fk_avio_flush(void *avio) {
+    if (avio) avio_flush(avio);
+}
+
+void *fk_avio_get_opaque(void *avio) {
+    AVIOContext *ctx = avio;
+    if (!ctx || !ctx->opaque) return NULL;
+    return ((fk_avio_ops *)ctx->opaque)->opaque;
+}
+
+void *fk_avio_open(const char *url, int flags, void *dict) {
+    if (!url) {
+        fk_set_last_error(AVERROR(EINVAL));
+        return NULL;
+    }
+    AVIOContext *ctx = NULL;
+    int ret = avio_open2(&ctx, url, flags, NULL, fk_dict_options(dict));
+    if (ret < 0) {
+        fk_set_last_error(ret);
+        return NULL;
+    }
+    return ctx;
+}
+
+void fk_avio_close(void *avio) {
+    AVIOContext *ctx = avio;
+    if (ctx) avio_closep(&ctx);
+}
+
+int fk_avio_read(void *avio, uint8_t *out, int size) {
+    if (!avio || !out || size < 0) return AVERROR(EINVAL);
+    return avio_read(avio, out, size);
+}
+
+int fk_avio_write(void *avio, const uint8_t *data, int size) {
+    AVIOContext *ctx = avio;
+    if (!ctx || !data || size < 0) return AVERROR(EINVAL);
+    avio_write(ctx, data, size);
+    return ctx->error;
+}
+
+fk_i64 fk_avio_seek(void *avio, fk_i64 offset, int whence) {
+    if (!avio) return AVERROR(EINVAL);
+    return (fk_i64)avio_seek(avio, (int64_t)offset, whence);
+}
+
+fk_i64 fk_avio_tell(void *avio) {
+    if (!avio) return AVERROR(EINVAL);
+    return (fk_i64)avio_tell(avio);
+}
+
+fk_i64 fk_avio_size(void *avio) {
+    if (!avio) return AVERROR(EINVAL);
+    return (fk_i64)avio_size(avio);
+}
+
+int fk_avio_feof(void *avio) {
+    return avio ? avio_feof(avio) : 0;
+}
+
+int fk_avio_error(void *avio) {
+    return avio ? ((AVIOContext *)avio)->error : AVERROR(EINVAL);
+}
+
+typedef struct fk_dyn_buf {
+    uint8_t *data;
+    int size;
+} fk_dyn_buf;
+
+void *fk_avio_open_dyn_buf(void) {
+    AVIOContext *ctx = NULL;
+    int ret = avio_open_dyn_buf(&ctx);
+    if (ret < 0) {
+        fk_set_last_error(ret);
+        return NULL;
+    }
+    return ctx;
+}
+
+void *fk_avio_close_dyn_buf(void *avio) {
+    if (!avio) {
+        fk_set_last_error(AVERROR(EINVAL));
+        return NULL;
+    }
+    uint8_t *data = NULL;
+    int size = avio_close_dyn_buf(avio, &data);
+    if (size < 0) {
+        av_free(data);
+        fk_set_last_error(size);
+        return NULL;
+    }
+    fk_dyn_buf *result = av_mallocz(sizeof(*result));
+    if (!result) {
+        av_free(data);
+        fk_set_last_error(AVERROR(ENOMEM));
+        return NULL;
+    }
+    result->data = data;
+    result->size = size;
+    return result;
+}
+
+int fk_avio_dyn_buf_size(void *result) {
+    return result ? ((fk_dyn_buf *)result)->size : 0;
+}
+
+int fk_avio_dyn_buf_copy(void *result, uint8_t *out, int out_size) {
+    fk_dyn_buf *buf = result;
+    if (!buf || !out || out_size < 0) return AVERROR(EINVAL);
+    int size = buf->size < out_size ? buf->size : out_size;
+    if (size > 0 && buf->data) memcpy(out, buf->data, (size_t)size);
+    return size;
+}
+
+void fk_avio_dyn_buf_free(void *result) {
+    fk_dyn_buf *buf = result;
+    if (!buf) return;
+    av_free(buf->data);
+    av_free(buf);
+}
+
+int fk_format_network_init(void) {
+    return avformat_network_init();
+}
+
+void fk_format_network_deinit(void) {
+    avformat_network_deinit();
+}
+
+int fk_format_seek_file(void *ctx, int stream_index, fk_i64 min_ts, fk_i64 ts,
+                        fk_i64 max_ts, int flags) {
+    if (!ctx) return AVERROR(EINVAL);
+    return avformat_seek_file(ctx, stream_index, (int64_t)min_ts, (int64_t)ts,
+                              (int64_t)max_ts, flags);
+}
+
+int fk_output_write_frame(void *ctx, void *packet) {
+    return ctx ? av_write_frame(ctx, packet) : AVERROR(EINVAL);
+}
+
+int fk_format_find_best_stream(void *ctx, int type, int wanted_stream, int related_stream) {
+    if (!ctx) return AVERROR(EINVAL);
+    return av_find_best_stream(ctx, (enum AVMediaType)type, wanted_stream,
+                               related_stream, NULL, 0);
+}
+
+int fk_format_flush(void *ctx) {
+    if (!ctx) return AVERROR(EINVAL);
+    avformat_flush(ctx);
+    return 0;
+}
+
+static const AVDictionaryEntry *fk_dict_entry_at(AVDictionary *dict, int index) {
+    if (!dict || index < 0) return NULL;
+    const AVDictionaryEntry *entry = NULL;
+    for (int i = 0; i <= index; i++) {
+        entry = av_dict_iterate(dict, entry);
+        if (!entry) return NULL;
+    }
+    return entry;
+}
+
+int fk_format_metadata_count(void *ctx) {
+    return ctx ? av_dict_count(((AVFormatContext *)ctx)->metadata) : 0;
+}
+
+const char *fk_format_metadata_key_at(void *ctx, int index) {
+    if (!ctx) return NULL;
+    const AVDictionaryEntry *entry = fk_dict_entry_at(((AVFormatContext *)ctx)->metadata, index);
+    return entry ? entry->key : NULL;
+}
+
+const char *fk_format_metadata_value_at(void *ctx, int index) {
+    if (!ctx) return NULL;
+    const AVDictionaryEntry *entry = fk_dict_entry_at(((AVFormatContext *)ctx)->metadata, index);
+    return entry ? entry->value : NULL;
+}
+
+const char *fk_format_metadata_get(void *ctx, const char *key) {
+    if (!ctx || !key) return NULL;
+    AVDictionaryEntry *entry = av_dict_get(((AVFormatContext *)ctx)->metadata, key, NULL, 0);
+    return entry ? entry->value : NULL;
+}
+
+int fk_format_metadata_set(void *ctx, const char *key, const char *value) {
+    if (!ctx || !key) return AVERROR(EINVAL);
+    return av_dict_set(&((AVFormatContext *)ctx)->metadata, key, value, 0);
+}
+
+int fk_stream_metadata_count(void *stream) {
+    return stream ? av_dict_count(((AVStream *)stream)->metadata) : 0;
+}
+
+const char *fk_stream_metadata_key_at(void *stream, int index) {
+    if (!stream) return NULL;
+    const AVDictionaryEntry *entry = fk_dict_entry_at(((AVStream *)stream)->metadata, index);
+    return entry ? entry->key : NULL;
+}
+
+const char *fk_stream_metadata_value_at(void *stream, int index) {
+    if (!stream) return NULL;
+    const AVDictionaryEntry *entry = fk_dict_entry_at(((AVStream *)stream)->metadata, index);
+    return entry ? entry->value : NULL;
+}
+
+const char *fk_stream_metadata_get(void *stream, const char *key) {
+    if (!stream || !key) return NULL;
+    AVDictionaryEntry *entry = av_dict_get(((AVStream *)stream)->metadata, key, NULL, 0);
+    return entry ? entry->value : NULL;
+}
+
+int fk_stream_metadata_set(void *stream, const char *key, const char *value) {
+    if (!stream || !key) return AVERROR(EINVAL);
+    return av_dict_set(&((AVStream *)stream)->metadata, key, value, 0);
+}
 
 void *fk_format_find_input_format(const char *name) {
     return name ? (void *)av_find_input_format(name) : NULL;
@@ -752,6 +1467,33 @@ void *fk_input_open_format(const char *url, const char *format_name, void *dict)
     AVFormatContext *ctx = NULL;
     AVDictionary **options = fk_dict_options(dict);
     int ret = avformat_open_input(&ctx, url, format, options);
+    if (ret < 0) {
+        fk_set_last_error(ret);
+        avformat_close_input(&ctx);
+        return NULL;
+    }
+    return ctx;
+}
+
+void *fk_input_open_avio(void *avio, const char *format_name, void *dict) {
+    if (!avio) {
+        fk_set_last_error(AVERROR(EINVAL));
+        return NULL;
+    }
+    const AVInputFormat *format = format_name ? av_find_input_format(format_name) : NULL;
+    if (format_name && !format) {
+        fk_set_last_error(AVERROR(EINVAL));
+        return NULL;
+    }
+    AVFormatContext *ctx = avformat_alloc_context();
+    if (!ctx) {
+        fk_set_last_error(AVERROR(ENOMEM));
+        return NULL;
+    }
+    ctx->pb = avio;
+    ctx->flags |= AVFMT_FLAG_CUSTOM_IO;
+    AVDictionary **options = fk_dict_options(dict);
+    int ret = avformat_open_input(&ctx, NULL, format, options);
     if (ret < 0) {
         fk_set_last_error(ret);
         avformat_close_input(&ctx);
@@ -825,6 +1567,22 @@ void *fk_output_open(const char *format_name, const char *filename) {
     return ctx;
 }
 
+void *fk_output_open_avio(const char *format_name, void *avio) {
+    if (!format_name || !avio) {
+        fk_set_last_error(AVERROR(EINVAL));
+        return NULL;
+    }
+    AVFormatContext *ctx = NULL;
+    int ret = avformat_alloc_output_context2(&ctx, NULL, format_name, NULL);
+    if (ret < 0 || !ctx) {
+        fk_set_last_error(ret < 0 ? ret : AVERROR(EINVAL));
+        return NULL;
+    }
+    ctx->pb = avio;
+    ctx->flags |= AVFMT_FLAG_CUSTOM_IO;
+    return ctx;
+}
+
 int fk_output_write_header(void *ctx, void *dict) {
     if (!ctx) return AVERROR(EINVAL);
     return avformat_write_header(ctx, fk_dict_options(dict));
@@ -842,7 +1600,7 @@ int fk_output_write_trailer(void *ctx) {
 void fk_output_close(void *ctx) {
     AVFormatContext *c = ctx;
     if (!c) return;
-    if (c->pb) avio_closep(&c->pb);
+    if (c->pb && !(c->flags & AVFMT_FLAG_CUSTOM_IO)) avio_closep(&c->pb);
     avformat_free_context(c);
 }
 
@@ -892,6 +1650,46 @@ int fk_stream_set_codecpar(void *stream, void *par) {
 
 /* ==================== libavfilter ==================== */
 
+void *fk_filter_find_by_name(const char *name) {
+    return name ? (void *)avfilter_get_by_name(name) : NULL;
+}
+
+const char *fk_filter_get_name(void *filter) {
+    return filter ? ((AVFilter *)filter)->name : NULL;
+}
+
+const char *fk_filter_get_description(void *filter) {
+    return filter ? ((AVFilter *)filter)->description : NULL;
+}
+
+int fk_filter_count(void) {
+    void *opaque = NULL;
+    int count = 0;
+    while (av_filter_iterate(&opaque)) count++;
+    return count;
+}
+
+static const AVFilter *fk_filter_at(int index) {
+    if (index < 0) return NULL;
+    void *opaque = NULL;
+    for (int i = 0; i <= index; i++) {
+        const AVFilter *filter = av_filter_iterate(&opaque);
+        if (!filter) return NULL;
+        if (i == index) return filter;
+    }
+    return NULL;
+}
+
+const char *fk_filter_name_at(int index) {
+    const AVFilter *filter = fk_filter_at(index);
+    return filter ? filter->name : NULL;
+}
+
+const char *fk_filter_description_at(int index) {
+    const AVFilter *filter = fk_filter_at(index);
+    return filter ? filter->description : NULL;
+}
+
 void *fk_graph_alloc(void) { return avfilter_graph_alloc(); }
 
 void fk_graph_free(void *graph) {
@@ -923,14 +1721,161 @@ int fk_graph_config(void *graph) {
     return graph ? avfilter_graph_config(graph, NULL) : AVERROR(EINVAL);
 }
 
+int fk_graph_parse(void *graph, const char *filters) {
+    if (!graph || !filters) return AVERROR(EINVAL);
+    return avfilter_graph_parse_ptr(graph, filters, NULL, NULL, NULL);
+}
+
+void *fk_graph_get_filter(void *graph, const char *name) {
+    if (!graph || !name) return NULL;
+    return avfilter_graph_get_filter(graph, name);
+}
+
+const char *fk_graph_dump(void *graph) {
+    if (!graph) return NULL;
+    char *dump = avfilter_graph_dump(graph, NULL);
+    if (!dump) return NULL;
+    return fk_keep_string(dump);
+}
+
+void *fk_graph_segment_parse(void *graph, const char *filters) {
+    if (!graph || !filters) {
+        fk_set_last_error(AVERROR(EINVAL));
+        return NULL;
+    }
+    AVFilterGraphSegment *segment = NULL;
+    int ret = avfilter_graph_segment_parse(graph, filters, 0, &segment);
+    if (ret < 0) {
+        fk_set_last_error(ret);
+        return NULL;
+    }
+    return segment;
+}
+
+int fk_graph_segment_create_filters(void *segment) {
+    return segment ? avfilter_graph_segment_create_filters(segment, 0) : AVERROR(EINVAL);
+}
+
+int fk_graph_segment_apply_opts(void *segment) {
+    return segment ? avfilter_graph_segment_apply_opts(segment, 0) : AVERROR(EINVAL);
+}
+
+int fk_graph_segment_init(void *segment) {
+    return segment ? avfilter_graph_segment_init(segment, 0) : AVERROR(EINVAL);
+}
+
+int fk_graph_segment_link(void *segment) {
+    if (!segment) return AVERROR(EINVAL);
+    AVFilterInOut *inputs = NULL;
+    AVFilterInOut *outputs = NULL;
+    int ret = avfilter_graph_segment_link(segment, 0, &inputs, &outputs);
+    avfilter_inout_free(&inputs);
+    avfilter_inout_free(&outputs);
+    return ret;
+}
+
+int fk_graph_segment_apply(void *segment) {
+    if (!segment) return AVERROR(EINVAL);
+    AVFilterInOut *inputs = NULL;
+    AVFilterInOut *outputs = NULL;
+    int ret = avfilter_graph_segment_apply(segment, 0, &inputs, &outputs);
+    avfilter_inout_free(&inputs);
+    avfilter_inout_free(&outputs);
+    return ret;
+}
+
+void fk_graph_segment_free(void *segment) {
+    AVFilterGraphSegment *s = segment;
+    if (s) avfilter_graph_segment_free(&s);
+}
+
 int fk_buffersrc_add_frame(void *src, void *frame) {
     if (!src) return AVERROR(EINVAL);
     return av_buffersrc_add_frame_flags(src, frame, AV_BUFFERSRC_FLAG_KEEP_REF);
 }
 
+int fk_buffersrc_add_frame_flags(void *src, void *frame, int flags) {
+    return src ? av_buffersrc_add_frame_flags(src, frame, flags) : AVERROR(EINVAL);
+}
+
 int fk_buffersink_get_frame(void *sink, void *frame) {
     if (!sink || !frame) return AVERROR(EINVAL);
     return av_buffersink_get_frame(sink, frame);
+}
+
+int fk_buffersink_get_frame_flags(void *sink, void *frame, int flags) {
+    if (!sink || !frame) return AVERROR(EINVAL);
+    return av_buffersink_get_frame_flags(sink, frame, flags);
+}
+
+int fk_buffersink_get_samples(void *sink, void *frame, int nb_samples) {
+    if (!sink || !frame) return AVERROR(EINVAL);
+    return av_buffersink_get_samples(sink, frame, nb_samples);
+}
+
+int fk_buffersink_get_media_type(void *sink) {
+    return sink ? (int)av_buffersink_get_type(sink) : AVERROR(EINVAL);
+}
+
+int fk_buffersink_get_format(void *sink) {
+    return sink ? av_buffersink_get_format(sink) : AVERROR(EINVAL);
+}
+
+int fk_buffersink_get_time_base(void *sink, int *num, int *den) {
+    if (!sink || !num || !den) return AVERROR(EINVAL);
+    AVRational value = av_buffersink_get_time_base(sink);
+    *num = value.num;
+    *den = value.den;
+    return 0;
+}
+
+int fk_buffersink_get_frame_rate(void *sink, int *num, int *den) {
+    if (!sink || !num || !den) return AVERROR(EINVAL);
+    AVRational value = av_buffersink_get_frame_rate(sink);
+    *num = value.num;
+    *den = value.den;
+    return 0;
+}
+
+int fk_buffersink_get_width(void *sink) {
+    return sink ? av_buffersink_get_w(sink) : AVERROR(EINVAL);
+}
+
+int fk_buffersink_get_height(void *sink) {
+    return sink ? av_buffersink_get_h(sink) : AVERROR(EINVAL);
+}
+
+int fk_buffersink_get_sample_rate(void *sink) {
+    return sink ? av_buffersink_get_sample_rate(sink) : AVERROR(EINVAL);
+}
+
+int fk_buffersink_get_channels(void *sink) {
+    return sink ? av_buffersink_get_channels(sink) : AVERROR(EINVAL);
+}
+
+int fk_buffersink_get_sample_aspect_ratio(void *sink, int *num, int *den) {
+    if (!sink || !num || !den) return AVERROR(EINVAL);
+    AVRational value = av_buffersink_get_sample_aspect_ratio(sink);
+    *num = value.num;
+    *den = value.den;
+    return 0;
+}
+
+void *fk_buffersink_get_ch_layout(void *sink) {
+    if (!sink) return NULL;
+    AVChannelLayout *layout = av_mallocz(sizeof(*layout));
+    if (!layout) {
+        fk_set_last_error(AVERROR(ENOMEM));
+        return NULL;
+    }
+    int ret = av_buffersink_get_ch_layout(sink, layout);
+    if (ret < 0) {
+        av_channel_layout_uninit(layout);
+        av_free(layout);
+        fk_set_last_error(ret);
+        return NULL;
+    }
+    return layout;
 }
 
 /* ==================== libswscale ==================== */
@@ -953,11 +1898,126 @@ int fk_sws_scale_frame(void *ctx, void *dst, void *src) {
     return sws_scale_frame(ctx, dst, src);
 }
 
+int fk_sws_scale(void *ctx, void *dst, void *src) {
+    SwsContext *c = ctx;
+    AVFrame *d = dst;
+    AVFrame *s = src;
+    if (!c || !d || !s) return AVERROR(EINVAL);
+    return sws_scale(c, (const uint8_t *const *)s->data, s->linesize, 0, s->height,
+                     d->data, d->linesize);
+}
+
+int fk_sws_frame_start(void *ctx, void *dst, void *src) {
+    if (!ctx || !dst) return AVERROR(EINVAL);
+    return sws_frame_start(ctx, dst, src);
+}
+
+int fk_sws_frame_setup(void *ctx, void *dst, void *src) {
+    if (!ctx || !dst || !src) return AVERROR(EINVAL);
+    return sws_frame_setup(ctx, dst, src);
+}
+
+void fk_sws_frame_end(void *ctx) {
+    if (ctx) sws_frame_end(ctx);
+}
+
+int fk_sws_send_slice(void *ctx, int start, int height) {
+    if (!ctx || start < 0 || height < 0) return AVERROR(EINVAL);
+    return sws_send_slice(ctx, (unsigned)start, (unsigned)height);
+}
+
+int fk_sws_receive_slice(void *ctx, int start, int height) {
+    if (!ctx || start < 0 || height < 0) return AVERROR(EINVAL);
+    return sws_receive_slice(ctx, (unsigned)start, (unsigned)height);
+}
+
+int fk_sws_receive_slice_alignment(void *ctx) {
+    return ctx ? (int)sws_receive_slice_alignment(ctx) : 0;
+}
+
+int fk_sws_is_supported_input(int format) {
+    return sws_isSupportedInput((enum AVPixelFormat)format);
+}
+
+int fk_sws_is_supported_output(int format) {
+    return sws_isSupportedOutput((enum AVPixelFormat)format);
+}
+
+int fk_sws_is_supported_endianness(int format) {
+    return sws_isSupportedEndiannessConversion((enum AVPixelFormat)format);
+}
+
+int fk_sws_test_format(int format, int output) {
+    return sws_test_format((enum AVPixelFormat)format, output);
+}
+
+int fk_sws_test_colorspace(int colorspace, int output) {
+    return sws_test_colorspace((enum AVColorSpace)colorspace, output);
+}
+
+int fk_sws_test_primaries(int primaries, int output) {
+    return sws_test_primaries((enum AVColorPrimaries)primaries, output);
+}
+
+int fk_sws_test_transfer(int transfer, int output) {
+    return sws_test_transfer((enum AVColorTransferCharacteristic)transfer, output);
+}
+
+int fk_sws_test_frame(void *frame, int output) {
+    return frame ? sws_test_frame(frame, output) : 0;
+}
+
+static void fk_write_i32_le(uint8_t *out, int value) {
+    out[0] = (uint8_t)(value & 0xFF);
+    out[1] = (uint8_t)((value >> 8) & 0xFF);
+    out[2] = (uint8_t)((value >> 16) & 0xFF);
+    out[3] = (uint8_t)((value >> 24) & 0xFF);
+}
+
+int fk_sws_get_colorspace(void *ctx, uint8_t *out, int out_size) {
+    SwsContext *c = ctx;
+    if (!c || !out || out_size < 20) return AVERROR(EINVAL);
+    int *inv_table = NULL;
+    int *table = NULL;
+    int src_range = 0, dst_range = 0, brightness = 0, contrast = 0, saturation = 0;
+    int ret = sws_getColorspaceDetails(c, &inv_table, &src_range, &table, &dst_range,
+                                       &brightness, &contrast, &saturation);
+    if (ret < 0) return ret;
+    fk_write_i32_le(out + 0, src_range);
+    fk_write_i32_le(out + 4, dst_range);
+    fk_write_i32_le(out + 8, brightness);
+    fk_write_i32_le(out + 12, contrast);
+    fk_write_i32_le(out + 16, saturation);
+    return 0;
+}
+
+int fk_sws_set_colorspace(void *ctx, int src_range, int dst_range, int brightness,
+                          int contrast, int saturation) {
+    SwsContext *c = ctx;
+    if (!c) return AVERROR(EINVAL);
+    int *inv_table = NULL;
+    int *out_table = NULL;
+    int old_src = 0, old_dst = 0, old_brightness = 0, old_contrast = 0, old_saturation = 0;
+    if (sws_getColorspaceDetails(c, &inv_table, &old_src, &out_table, &old_dst,
+                                 &old_brightness, &old_contrast, &old_saturation) < 0) {
+        inv_table = NULL;
+        out_table = NULL;
+    }
+    const int *fallback = sws_getCoefficients(SWS_CS_DEFAULT);
+    const int *in_table = inv_table ? inv_table : fallback;
+    const int *to_table = out_table ? out_table : fallback;
+    return sws_setColorspaceDetails(c, in_table, src_range, to_table, dst_range,
+                                    brightness, contrast, saturation);
+}
+
 /* ==================== libswresample ==================== */
 
 void *fk_swr_alloc_set_opts(int out_sample_rate, int out_format, int out_channels,
                             int in_sample_rate, int in_format, int in_channels) {
-    if (out_channels <= 0 || in_channels <= 0) return NULL;
+    if (out_channels <= 0 || in_channels <= 0) {
+        fk_set_last_error(AVERROR(EINVAL));
+        return NULL;
+    }
     AVChannelLayout out_layout;
     AVChannelLayout in_layout;
     av_channel_layout_default(&out_layout, out_channels);
@@ -973,8 +2033,43 @@ void *fk_swr_alloc_set_opts(int out_sample_rate, int out_format, int out_channel
     return ctx;
 }
 
+void *fk_swr_alloc_set_opts2(void *out_layout, int out_format, int out_rate,
+                             void *in_layout, int in_format, int in_rate) {
+    if (!out_layout || !in_layout) {
+        fk_set_last_error(AVERROR(EINVAL));
+        return NULL;
+    }
+    SwrContext *ctx = NULL;
+    int ret = swr_alloc_set_opts2(&ctx, out_layout, (enum AVSampleFormat)out_format,
+                                  out_rate, in_layout,
+                                  (enum AVSampleFormat)in_format, in_rate, 0, NULL);
+    if (ret < 0) {
+        fk_set_last_error(ret);
+        return NULL;
+    }
+    return ctx;
+}
+
 int fk_swr_init(void *ctx) {
     return ctx ? swr_init(ctx) : AVERROR(EINVAL);
+}
+
+int fk_swr_is_initialized(void *ctx) {
+    return ctx ? swr_is_initialized(ctx) : 0;
+}
+
+void fk_swr_close(void *ctx) {
+    if (ctx) swr_close(ctx);
+}
+
+int fk_swr_convert(void *ctx, void *out, int out_count, void *in, int in_count) {
+    if (!ctx || !out) return AVERROR(EINVAL);
+    AVFrame *out_frame = out;
+    AVFrame *in_frame = in;
+    return swr_convert(ctx,
+                       (uint8_t *const *)out_frame->data, out_count,
+                       in_frame ? (const uint8_t *const *)in_frame->data : NULL,
+                       in_count);
 }
 
 int fk_swr_convert_frame(void *ctx, void *out, void *in) {
@@ -986,6 +2081,51 @@ int fk_swr_get_out_samples(void *ctx, int in_samples) {
     return ctx ? swr_get_out_samples(ctx, in_samples) : AVERROR(EINVAL);
 }
 
+fk_i64 fk_swr_get_delay(void *ctx, fk_i64 base) {
+    if (!ctx) return 0;
+    return (fk_i64)swr_get_delay(ctx, (int64_t)base);
+}
+
+int fk_swr_set_compensation(void *ctx, int sample_delta, int compensation_distance) {
+    return ctx ? swr_set_compensation(ctx, sample_delta, compensation_distance)
+               : AVERROR(EINVAL);
+}
+
+int fk_swr_set_channel_mapping(void *ctx, const uint8_t *map_bytes, int count) {
+    if (!ctx || !map_bytes || count <= 0) return AVERROR(EINVAL);
+    int *map = av_mallocz(sizeof(int) * (size_t)count);
+    if (!map) return AVERROR(ENOMEM);
+    for (int i = 0; i < count; i++) {
+        int32_t value = (int32_t)(
+            (uint32_t)map_bytes[i * 4] |
+            ((uint32_t)map_bytes[i * 4 + 1] << 8) |
+            ((uint32_t)map_bytes[i * 4 + 2] << 16) |
+            ((uint32_t)map_bytes[i * 4 + 3] << 24));
+        map[i] = value;
+    }
+    int ret = swr_set_channel_mapping(ctx, map);
+    av_free(map);
+    return ret;
+}
+
+int fk_swr_drop_output(void *ctx, int count) {
+    return ctx ? swr_drop_output(ctx, count) : AVERROR(EINVAL);
+}
+
+int fk_swr_inject_silence(void *ctx, int count) {
+    return ctx ? swr_inject_silence(ctx, count) : AVERROR(EINVAL);
+}
+
+fk_i64 fk_swr_next_pts(void *ctx, fk_i64 pts) {
+    if (!ctx) return 0;
+    return (fk_i64)swr_next_pts(ctx, (int64_t)pts);
+}
+
+int fk_swr_config_frame(void *ctx, void *out, void *in) {
+    if (!ctx) return AVERROR(EINVAL);
+    return swr_config_frame(ctx, out, in);
+}
+
 void fk_swr_free(void *ctx) {
     SwrContext *c = ctx;
     if (!c) return;
@@ -994,4 +2134,111 @@ void fk_swr_free(void *ctx) {
 
 /* ==================== libavdevice ==================== */
 
+typedef struct fk_device_list {
+    AVDeviceInfoList *value;
+} fk_device_list;
+
+static void *fk_device_wrap_list(AVDeviceInfoList *list, int ret) {
+    if (ret < 0 || !list) {
+        if (list) avdevice_free_list_devices(&list);
+        fk_set_last_error(ret < 0 ? ret : AVERROR(ENOMEM));
+        return NULL;
+    }
+    fk_device_list *wrapper = av_mallocz(sizeof(*wrapper));
+    if (!wrapper) {
+        avdevice_free_list_devices(&list);
+        fk_set_last_error(AVERROR(ENOMEM));
+        return NULL;
+    }
+    wrapper->value = list;
+    return wrapper;
+}
+
 void fk_device_register_all(void) { avdevice_register_all(); }
+
+void *fk_device_list_input_sources(void *device, const char *device_name, void *dict) {
+    AVDeviceInfoList *list = NULL;
+    AVDictionary *options = dict ? *fk_dict_options(dict) : NULL;
+    int ret = avdevice_list_input_sources(device, device_name, options, &list);
+    return fk_device_wrap_list(list, ret);
+}
+
+void *fk_device_list_output_sinks(void *device, const char *device_name, void *dict) {
+    AVDeviceInfoList *list = NULL;
+    AVDictionary *options = dict ? *fk_dict_options(dict) : NULL;
+    int ret = avdevice_list_output_sinks(device, device_name, options, &list);
+    return fk_device_wrap_list(list, ret);
+}
+
+void *fk_device_list_devices(void *format_ctx) {
+    if (!format_ctx) {
+        fk_set_last_error(AVERROR(EINVAL));
+        return NULL;
+    }
+    AVDeviceInfoList *list = NULL;
+    int ret = avdevice_list_devices(format_ctx, &list);
+    return fk_device_wrap_list(list, ret);
+}
+
+void fk_device_list_free(void *list) {
+    fk_device_list *wrapper = list;
+    if (!wrapper) return;
+    if (wrapper->value) avdevice_free_list_devices(&wrapper->value);
+    av_free(wrapper);
+}
+
+int fk_device_list_count(void *list) {
+    fk_device_list *wrapper = list;
+    return (wrapper && wrapper->value) ? wrapper->value->nb_devices : 0;
+}
+
+int fk_device_list_default(void *list) {
+    fk_device_list *wrapper = list;
+    return (wrapper && wrapper->value) ? wrapper->value->default_device : -1;
+}
+
+static AVDeviceInfo *fk_device_at(void *list, int index) {
+    fk_device_list *wrapper = list;
+    if (!wrapper || !wrapper->value || index < 0 || index >= wrapper->value->nb_devices) {
+        return NULL;
+    }
+    return wrapper->value->devices[index];
+}
+
+const char *fk_device_list_name(void *list, int index) {
+    AVDeviceInfo *info = fk_device_at(list, index);
+    return info ? info->device_name : NULL;
+}
+
+const char *fk_device_list_description(void *list, int index) {
+    AVDeviceInfo *info = fk_device_at(list, index);
+    return info ? info->device_description : NULL;
+}
+
+int fk_device_list_media_type_count(void *list, int index) {
+    AVDeviceInfo *info = fk_device_at(list, index);
+    return info ? info->nb_media_types : 0;
+}
+
+int fk_device_list_media_type_at(void *list, int index, int media_index) {
+    AVDeviceInfo *info = fk_device_at(list, index);
+    if (!info || media_index < 0 || media_index >= info->nb_media_types || !info->media_types) {
+        return -1;
+    }
+    return (int)info->media_types[media_index];
+}
+
+int fk_device_app_to_dev_control_message(void *ctx, int type, const uint8_t *data, int data_size) {
+    if (!ctx || data_size < 0) return AVERROR(EINVAL);
+    return avdevice_app_to_dev_control_message(ctx, (enum AVAppToDevMessageType)type,
+                                               (void *)data, (size_t)data_size);
+}
+
+int fk_device_dev_to_app_control_message(void *ctx, int type, const uint8_t *data, int data_size) {
+    if (!ctx || data_size < 0) return AVERROR(EINVAL);
+    return avdevice_dev_to_app_control_message(ctx, (enum AVDevToAppMessageType)type,
+                                               (void *)data, (size_t)data_size);
+}
+
+const char *fk_avdevice_configuration(void) { return avdevice_configuration(); }
+const char *fk_avdevice_license(void) { return avdevice_license(); }

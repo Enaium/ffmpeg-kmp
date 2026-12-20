@@ -40,11 +40,15 @@ jobs:
       - name: Run JVM, macOS native and web tests
         run: |
           MODULES="libavutil-kmp libavcodec-kmp libavformat-kmp libavfilter-kmp libswscale-kmp libswresample-kmp libavdevice-kmp"
+          APPLE_TARGETS="IosArm64 IosX64 IosSimulatorArm64 TvosArm64 TvosX64 TvosSimulatorArm64 WatchosArm64 WatchosDeviceArm64 WatchosX64 WatchosSimulatorArm64"
           TASKS=":ffmpeg-kmp:jvmTest :ffmpeg-kmp:macosArm64Test :ffmpeg-kmp:linkDebugTestMacosX64"
           TASKS="$TASKS :ffmpeg-kmp:jsNodeTest :ffmpeg-kmp:wasmJsNodeTest"
           TASKS="$TASKS :ffmpeg-kmp:bridge:jsNodeTest :ffmpeg-kmp:bridge:wasmJsNodeTest"
           TASKS="$TASKS :examples:ffmpeg-core:jvmTest :examples:ffmpeg-core:macosArm64Test"
           TASKS="$TASKS :examples:camera-ffmpeg:wasmJsBrowserDistribution"
+          for target in $APPLE_TARGETS; do
+            TASKS="$TASKS :ffmpeg-kmp:linkDebugTest$target"
+          done
           for module in $MODULES; do
             TASKS="$TASKS :$module:jvmTest :$module:macosArm64Test :$module:linkDebugTestMacosX64"
             TASKS="$TASKS :$module:jsNodeTest :$module:wasmJsNodeTest"
@@ -104,6 +108,7 @@ jobs:
       - name: Publish supported artifacts to Maven Local
         run: |
           MODULES="ffmpeg-kmp:bridge libavutil-kmp libavcodec-kmp libavformat-kmp libavfilter-kmp libswscale-kmp libswresample-kmp libavdevice-kmp ffmpeg-kmp"
+          APPLE_TARGETS="IosArm64 IosX64 IosSimulatorArm64 TvosArm64 TvosX64 TvosSimulatorArm64 WatchosArm64 WatchosDeviceArm64 WatchosX64 WatchosSimulatorArm64"
           TASKS=""
           for module in $MODULES; do
             TASKS="$TASKS :$module:publishKotlinMultiplatformPublicationToMavenLocal"
@@ -112,6 +117,9 @@ jobs:
             TASKS="$TASKS :$module:publishMacosX64PublicationToMavenLocal"
             TASKS="$TASKS :$module:publishJsPublicationToMavenLocal"
             TASKS="$TASKS :$module:publishWasmJsPublicationToMavenLocal"
+            for target in $APPLE_TARGETS; do
+              TASKS="$TASKS :$module:publish${target}PublicationToMavenLocal"
+            done
           done
           ./gradlew --no-daemon --stacktrace $TASKS \
             -Psigning.keyId="${{ secrets.SIGNING_KEY_ID }}" \

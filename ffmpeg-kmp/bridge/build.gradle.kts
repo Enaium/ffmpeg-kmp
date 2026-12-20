@@ -69,8 +69,22 @@ fun resolveTool(name: String): String =
         ?.absolutePath
         ?: name
 
+val appleTargetSdks = linkedMapOf(
+    "iosArm64" to "iphoneos",
+    "iosX64" to "iphonesimulator",
+    "iosSimulatorArm64" to "iphonesimulator",
+    "tvosArm64" to "appletvos",
+    "tvosX64" to "appletvsimulator",
+    "tvosSimulatorArm64" to "appletvsimulator",
+    "watchosArm64" to "watchos",
+    "watchosDeviceArm64" to "watchos",
+    "watchosX64" to "watchsimulator",
+    "watchosSimulatorArm64" to "watchsimulator",
+)
+
 fun canBuildNativeTarget(targetName: String): Boolean = when {
     hostOs.isMacOsX && targetName.startsWith("macos") -> true
+    hostOs.isMacOsX && targetName in appleTargetSdks -> true
     hostOs.isLinux && targetName == "linuxX64" ->
         System.getProperty("os.arch").lowercase() in listOf("amd64", "x86_64", "x64") ||
             hasExecutable("x86_64-linux-gnu-gcc")
@@ -151,6 +165,65 @@ val ffmpegTargets = buildList {
             hostOs.isMacOsX,
         ),
     )
+
+    // iOS, tvOS and watchOS use the Darwin target with an Xcode SDK.
+    fun xcrun(vararg args: String): String? = try {
+        val process = ProcessBuilder(listOf("xcrun") + args).redirectErrorStream(true).start()
+        val output = process.inputStream.bufferedReader().use { it.readText() }.trim()
+        if (process.waitFor() == 0 && output.isNotEmpty()) output else null
+    } catch (_: Exception) {
+        null
+    }
+
+    fun appleTarget(
+        targetName: String,
+        sdk: String,
+        ffmpegArch: String,
+        triple: String,
+        minFlag: String,
+        cmakeArch: String,
+        enableAvfoundation: Boolean,
+    ): FFmpegTarget {
+        val sdkPath = xcrun("--sdk", sdk, "--show-sdk-path")
+        val clang = xcrun("--sdk", sdk, "--find", "clang") ?: "clang"
+        val clangxx = xcrun("--sdk", sdk, "--find", "clang++") ?: "clang++"
+        val targetFlags = "-target $triple -isysroot $sdkPath $minFlag"
+        val args = buildList {
+            addAll(
+                commonConfigureArgs(
+                    rootProject.layout.buildDirectory.dir("ffmpeg/$targetName").get().asFile,
+                ),
+            )
+            add("--target-os=darwin")
+            add("--arch=$ffmpegArch")
+            add("--enable-cross-compile")
+            add("--cc=$clang")
+            add("--cxx=$clangxx")
+            add("--host-cc=clang")
+            if (sdkPath != null) add("--sysroot=$sdkPath")
+            add("--extra-cflags=$targetFlags")
+            add("--extra-ldflags=$targetFlags")
+            if (enableAvfoundation) add("--enable-avfoundation")
+        }
+        val cmakeArgs = buildList {
+            add("-DCMAKE_C_FLAGS=$targetFlags")
+            add("-DCMAKE_OSX_SYSROOT=$sdkPath")
+            add("-DCMAKE_OSX_DEPLOYMENT_TARGET=${minFlag.substringAfterLast('=')}")
+            add("-DCMAKE_OSX_ARCHITECTURES=$cmakeArch")
+        }
+        return FFmpegTarget(targetName, args, cmakeArgs, hostOs.isMacOsX && sdkPath != null)
+    }
+
+    add(appleTarget("iosArm64", "iphoneos", "arm64", "arm64-apple-ios13.0", "-miphoneos-version-min=13.0", "arm64", true))
+    add(appleTarget("iosX64", "iphonesimulator", "x86_64", "x86_64-apple-ios13.0-simulator", "-mios-simulator-version-min=13.0", "x86_64", true))
+    add(appleTarget("iosSimulatorArm64", "iphonesimulator", "arm64", "arm64-apple-ios13.0-simulator", "-mios-simulator-version-min=13.0", "arm64", true))
+    add(appleTarget("tvosArm64", "appletvos", "arm64", "arm64-apple-tvos13.0", "-mtvos-version-min=13.0", "arm64", true))
+    add(appleTarget("tvosX64", "appletvsimulator", "x86_64", "x86_64-apple-tvos13.0-simulator", "-mtvos-simulator-version-min=13.0", "x86_64", true))
+    add(appleTarget("tvosSimulatorArm64", "appletvsimulator", "arm64", "arm64-apple-tvos13.0-simulator", "-mtvos-simulator-version-min=13.0", "arm64", true))
+    add(appleTarget("watchosArm64", "watchos", "arm64", "arm64_32-apple-watchos7.0", "-mwatchos-version-min=7.0", "arm64_32", false))
+    add(appleTarget("watchosDeviceArm64", "watchos", "arm64", "arm64-apple-watchos7.0", "-mwatchos-version-min=7.0", "arm64", false))
+    add(appleTarget("watchosX64", "watchsimulator", "x86_64", "x86_64-apple-watchos7.0-simulator", "-mwatchos-simulator-version-min=7.0", "x86_64", false))
+    add(appleTarget("watchosSimulatorArm64", "watchsimulator", "arm64", "arm64-apple-watchos7.0-simulator", "-mwatchos-simulator-version-min=7.0", "arm64", false))
 
     // Linux
     val hostIsX64 = System.getProperty("os.arch").lowercase() in
@@ -446,6 +519,16 @@ kotlin {
 
     macosArm64()
     macosX64()
+    iosArm64()
+    iosX64()
+    iosSimulatorArm64()
+    tvosArm64()
+    tvosX64()
+    tvosSimulatorArm64()
+    watchosArm64()
+    watchosX64()
+    watchosSimulatorArm64()
+    watchosDeviceArm64()
     linuxX64()
     linuxArm64()
     mingwX64()
@@ -734,7 +817,8 @@ fun writeWebExports(file: File, sections: Set<String>? = null) {
             sectionRegex.find(line.trim())?.let { currentSection = it.groupValues[1].trim() }
             val include = sections == null ||
                 currentSection == "Versions and build information" ||
-                currentSection in sections
+                currentSection in sections ||
+                (currentSection == "libavutil" && line.contains("fk_error_"))
             if (include) {
                 regex.findAll(line).map { match -> "_" + match.value.dropLast(1) }
             } else {
@@ -838,7 +922,7 @@ val linkWebWasm = tasks.register<Exec>("linkFFmpegWasm") {
             set -e
             cd "${ffmpegWasmDir.absolutePath.replace('\\', '/')}"
             "${emccExecutable.replace('\\', '/')}" -std=c11 -O2 -fPIC               -I"${ffmpegDir.absolutePath.replace('\\', '/')}"               -I"${ffmpegWasmDir.absolutePath.replace('\\', '/')}"               -I"${jniDir.resolve("include").absolutePath.replace('\\', '/')}"               -c "${jniDir.resolve("ffmpeg_kmp.c").absolutePath.replace('\\', '/')}"               -o "${webOutputDir.resolve("shim.o").absolutePath.replace('\\', '/')}"
-            "${emccExecutable.replace('\\', '/')}" -O2               -sMODULARIZE=0 -sWASM_ASYNC_COMPILATION=0 -sSINGLE_FILE=0               -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=67108864 -sSTACK_SIZE=8388608               -sFILESYSTEM=1 -sFORCE_FILESYSTEM=1               -sEXPORTED_FUNCTIONS=@"${webExportsFile.absolutePath.replace('\\', '/')}"               -sEXPORTED_RUNTIME_METHODS=HEAPU8,FS               --no-entry               -Wl,--start-group $archives -Wl,--end-group               "${webOutputDir.resolve("shim.o").absolutePath.replace('\\', '/')}"               -o "${jsOutput.absolutePath.replace('\\', '/')}"
+            "${emccExecutable.replace('\\', '/')}" -O2               -sMODULARIZE=0 -sWASM_ASYNC_COMPILATION=0 -sSINGLE_FILE=0               -sALLOW_MEMORY_GROWTH=1 -sALLOW_TABLE_GROWTH=1 -sINITIAL_MEMORY=67108864 -sSTACK_SIZE=8388608               -sFILESYSTEM=1 -sFORCE_FILESYSTEM=1               -sEXPORTED_FUNCTIONS=@"${webExportsFile.absolutePath.replace('\\', '/')}"               -sEXPORTED_RUNTIME_METHODS=HEAPU8,FS,addFunction,removeFunction               --no-entry               -Wl,--start-group $archives -Wl,--end-group               "${webOutputDir.resolve("shim.o").absolutePath.replace('\\', '/')}"               -o "${jsOutput.absolutePath.replace('\\', '/')}"
             """.trimIndent() + "\n",
         )
         script.setExecutable(true)
@@ -891,7 +975,7 @@ val linkWebWasmAsync = tasks.register<Exec>("linkFFmpegWasmAsync") {
             set -e
             cd "${ffmpegWasmDir.absolutePath.replace('\\', '/')}"
             "${emccExecutable.replace('\\', '/')}" -std=c11 -O2 -fPIC -I"${ffmpegDir.absolutePath.replace('\\', '/')}" -I"${ffmpegWasmDir.absolutePath.replace('\\', '/')}" -I"${jniDir.resolve("include").absolutePath.replace('\\', '/')}" -c "${jniDir.resolve("ffmpeg_kmp.c").absolutePath.replace('\\', '/')}" -o "${webAsyncOutputDir.resolve("shim.o").absolutePath.replace('\\', '/')}"
-            "${emccExecutable.replace('\\', '/')}" -O2 -sMODULARIZE=1 -sEXPORT_NAME=createFFmpegModule -sWASM_ASYNC_COMPILATION=1 -sINCOMING_MODULE_JS_API=wasmBinary -sSINGLE_FILE=0 -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=67108864 -sSTACK_SIZE=8388608 -sFILESYSTEM=1 -sFORCE_FILESYSTEM=1 -sEXPORTED_FUNCTIONS=@"${webExportsFile.absolutePath.replace('\\', '/')}" -sEXPORTED_RUNTIME_METHODS=HEAPU8,FS --no-entry -Wl,--start-group $archives -Wl,--end-group "${webAsyncOutputDir.resolve("shim.o").absolutePath.replace('\\', '/')}" -o "${jsOutput.absolutePath.replace('\\', '/')}"
+            "${emccExecutable.replace('\\', '/')}" -O2 -sMODULARIZE=1 -sEXPORT_NAME=createFFmpegModule -sWASM_ASYNC_COMPILATION=1 -sINCOMING_MODULE_JS_API=wasmBinary -sSINGLE_FILE=0 -sALLOW_MEMORY_GROWTH=1 -sALLOW_TABLE_GROWTH=1 -sINITIAL_MEMORY=67108864 -sSTACK_SIZE=8388608 -sFILESYSTEM=1 -sFORCE_FILESYSTEM=1 -sEXPORTED_FUNCTIONS=@"${webExportsFile.absolutePath.replace('\\', '/')}" -sEXPORTED_RUNTIME_METHODS=HEAPU8,FS,addFunction,removeFunction --no-entry -Wl,--start-group $archives -Wl,--end-group "${webAsyncOutputDir.resolve("shim.o").absolutePath.replace('\\', '/')}" -o "${jsOutput.absolutePath.replace('\\', '/')}"
             """.trimIndent() + "\n",
         )
         script.setExecutable(true)
@@ -946,7 +1030,7 @@ val webLibraryLinks = webLibraries.map { (library, section) ->
                 set -e
                 cd "${ffmpegWasmDir.absolutePath.replace('\\', '/')}"
                 "${emccExecutable.replace('\\', '/')}" -std=c11 -O2 -fPIC -ffunction-sections -fdata-sections -I"${ffmpegDir.absolutePath.replace('\\', '/')}" -I"${ffmpegWasmDir.absolutePath.replace('\\', '/')}" -I"${jniDir.resolve("include").absolutePath.replace('\\', '/')}" -c "${jniDir.resolve("ffmpeg_kmp.c").absolutePath.replace('\\', '/')}" -o "${outputDir.resolve("shim.o").absolutePath.replace('\\', '/')}"
-                "${emccExecutable.replace('\\', '/')}" -O2 -sMODULARIZE=1 -sEXPORT_NAME=$factoryName -sWASM_ASYNC_COMPILATION=1 -sINCOMING_MODULE_JS_API=wasmBinary -sSINGLE_FILE=0 -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=67108864 -sSTACK_SIZE=8388608 -sFILESYSTEM=1 -sFORCE_FILESYSTEM=1 -sEXPORTED_FUNCTIONS=@"${exportsFile.absolutePath.replace('\\', '/')}" -sEXPORTED_RUNTIME_METHODS=HEAPU8,FS --no-entry -Wl,--gc-sections -Wl,--start-group $archives -Wl,--end-group "${outputDir.resolve("shim.o").absolutePath.replace('\\', '/')}" -o "${jsOutput.absolutePath.replace('\\', '/')}"
+                "${emccExecutable.replace('\\', '/')}" -O2 -sMODULARIZE=1 -sEXPORT_NAME=$factoryName -sWASM_ASYNC_COMPILATION=1 -sINCOMING_MODULE_JS_API=wasmBinary -sSINGLE_FILE=0 -sALLOW_MEMORY_GROWTH=1 -sALLOW_TABLE_GROWTH=1 -sINITIAL_MEMORY=67108864 -sSTACK_SIZE=8388608 -sFILESYSTEM=1 -sFORCE_FILESYSTEM=1 -sEXPORTED_FUNCTIONS=@"${exportsFile.absolutePath.replace('\\', '/')}" -sEXPORTED_RUNTIME_METHODS=HEAPU8,FS,addFunction,removeFunction --no-entry -Wl,--gc-sections -Wl,--start-group $archives -Wl,--end-group "${outputDir.resolve("shim.o").absolutePath.replace('\\', '/')}" -o "${jsOutput.absolutePath.replace('\\', '/')}"
                 """.trimIndent() + "\n",
             )
             script.setExecutable(true)
