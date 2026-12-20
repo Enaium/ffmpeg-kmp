@@ -55,13 +55,13 @@ artifact. The seven libraries shipped by FFmpeg 9.1 are bound.
 
 ## Versioning
 
-The current release is `1.0.1-fixed.9.1.0`:
+The current release is `1.0.2-fixed.9.1.0`:
 
-- `1.0.1` — KMP module version (`kmpVersion` / `pinnedFfmpegVersion` in the root
+- `1.0.2` — KMP module version (`kmpVersion` / `pinnedFfmpegVersion` in the root
   `build.gradle.kts` combined into the published version).
 - `9.1.0` — pinned FFmpeg version (submodule tag `n9.1`).
 
-When changing the fixed version, search for `1.0.1-fixed.9.1.0` and update the
+When changing the fixed version, search for `1.0.2-fixed.9.1.0` and update the
 root version, `FFmpeg.BINDING_VERSION`, `AvUtil.BINDING_VERSION`, version tests,
 `README.md`, `.github/workflows/test.yml` and comments in
 `ffmpeg-kmp/build.gradle.kts`.

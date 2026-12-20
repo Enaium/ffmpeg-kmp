@@ -100,6 +100,8 @@ data class DemoOptions(
     val recordingPath: String = "camera-ffmpeg.mp4",
     /** Closes the window after this many milliseconds; 0 keeps it open. */
     val quitAfterMillis: Long = 0,
+    /** Runs [ExtendedApiShowcase] instead of the camera pipeline. */
+    val showcase: Boolean = false,
 ) {
     init {
         require(width > 0 && height > 0) { "size must be positive" }

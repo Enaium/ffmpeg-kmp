@@ -16,6 +16,7 @@ import cn.enaium.camera.cameraSystem
 import cn.enaium.ffmpeg.example.core.CameraSource
 import cn.enaium.ffmpeg.example.core.DemoOptions
 import cn.enaium.ffmpeg.example.core.DisplayFrame
+import cn.enaium.ffmpeg.example.core.ExtendedApiShowcase
 import cn.enaium.ffmpeg.example.core.FFmpegPipeline
 import cn.enaium.ffmpeg.example.core.FilterPreset
 import cn.enaium.ffmpeg.example.core.PipelineOutput
@@ -79,6 +80,10 @@ object CameraFFmpegDemo {
     }
 
     fun run(options: DemoOptions, uiScale: Float = 1f, driver: FrameDriver? = null) {
+        if (options.showcase) {
+            ExtendedApiShowcase.run()
+            return
+        }
         if (options.headless) {
             runHeadless(options)
         } else {

@@ -26,7 +26,7 @@ import platform.posix.getenv
  * `CAMERA_FFMPEG_HEADLESS`, `CAMERA_FFMPEG_WIDTH`, `CAMERA_FFMPEG_HEIGHT`,
  * `CAMERA_FFMPEG_FPS`, `CAMERA_FFMPEG_BITRATE`, `CAMERA_FFMPEG_FILTER`,
  * `CAMERA_FFMPEG_SCALE`, `CAMERA_FFMPEG_RECORD`, `CAMERA_FFMPEG_RECORD_PATH`,
- * `CAMERA_FFMPEG_QUIT_AFTER_MS`.
+ * `CAMERA_FFMPEG_QUIT_AFTER_MS`, `CAMERA_FFMPEG_SHOWCASE`.
  */
 private fun nativeOptions(): DemoOptions {
     fun env(name: String): String? = getenv(name)?.toKString()
@@ -45,6 +45,7 @@ private fun nativeOptions(): DemoOptions {
         recording = record,
         recordingPath = env("CAMERA_FFMPEG_RECORD_PATH") ?: "camera-ffmpeg-native.mp4",
         quitAfterMillis = env("CAMERA_FFMPEG_QUIT_AFTER_MS")?.toLongOrNull() ?: 0,
+        showcase = env("CAMERA_FFMPEG_SHOWCASE") == "1",
     )
 }
 

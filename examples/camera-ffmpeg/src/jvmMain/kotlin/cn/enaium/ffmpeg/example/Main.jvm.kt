@@ -29,6 +29,7 @@ private fun parseOptions(args: Array<String>): DemoOptions {
     var recording = false
     var recordingPath = "camera-ffmpeg-${System.currentTimeMillis()}.mp4"
     var quitAfterMillis = 0L
+    var showcase = false
     var index = 0
     while (index < args.size) {
         val arg = args[index]
@@ -39,6 +40,7 @@ private fun parseOptions(args: Array<String>): DemoOptions {
             arg == "--source" -> source = SourceKind.parse(value())
             arg.startsWith("--source=") -> source = SourceKind.parse(arg.substringAfter('='))
             arg == "--headless" -> headless = true
+            arg == "--showcase" -> showcase = true
             arg == "--width" -> width = value()?.toIntOrNull() ?: width
             arg.startsWith("--width=") -> width = arg.substringAfter('=').toIntOrNull() ?: width
             arg == "--height" -> height = value()?.toIntOrNull() ?: height
@@ -85,6 +87,7 @@ private fun parseOptions(args: Array<String>): DemoOptions {
         recording = recording,
         recordingPath = recordingPath,
         quitAfterMillis = quitAfterMillis,
+        showcase = showcase,
     )
 }
 

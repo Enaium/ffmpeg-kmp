@@ -3,7 +3,7 @@
 Kotlin Multiplatform bindings for [FFmpeg](https://ffmpeg.org/) 9.1 on the
 JVM, Android, Kotlin/Native, Android Native, Kotlin/JS and Kotlin/Wasm.
 
-Version scheme: **1.0.1-fixed.9.1.0** — `1.0.1` is the KMP module version and
+Version scheme: **1.0.2-fixed.9.1.0** — `1.0.2` is the KMP module version and
 `9.1.0` is the pinned FFmpeg version.
 
 > FFmpeg 9.0 removed `libpostproc` upstream, so no `libpostproc-kmp` artifact
@@ -13,14 +13,14 @@ Version scheme: **1.0.1-fixed.9.1.0** — `1.0.1` is the KMP module version and
 
 | Maven artifact | FFmpeg library |
 |---|---|
-| `cn.enaium.ffmpeg:ffmpeg-kmp:1.0.1-fixed.9.1.0` | aggregate: all seven bindings |
-| `cn.enaium.ffmpeg:libavutil-kmp:1.0.1-fixed.9.1.0` | `libavutil` |
-| `cn.enaium.ffmpeg:libavcodec-kmp:1.0.1-fixed.9.1.0` | `libavcodec` |
-| `cn.enaium.ffmpeg:libavformat-kmp:1.0.1-fixed.9.1.0` | `libavformat` |
-| `cn.enaium.ffmpeg:libavfilter-kmp:1.0.1-fixed.9.1.0` | `libavfilter` |
-| `cn.enaium.ffmpeg:libswscale-kmp:1.0.1-fixed.9.1.0` | `libswscale` |
-| `cn.enaium.ffmpeg:libswresample-kmp:1.0.1-fixed.9.1.0` | `libswresample` |
-| `cn.enaium.ffmpeg:libavdevice-kmp:1.0.1-fixed.9.1.0` | `libavdevice` |
+| `cn.enaium.ffmpeg:ffmpeg-kmp:1.0.2-fixed.9.1.0` | aggregate: all seven bindings |
+| `cn.enaium.ffmpeg:libavutil-kmp:1.0.2-fixed.9.1.0` | `libavutil` |
+| `cn.enaium.ffmpeg:libavcodec-kmp:1.0.2-fixed.9.1.0` | `libavcodec` |
+| `cn.enaium.ffmpeg:libavformat-kmp:1.0.2-fixed.9.1.0` | `libavformat` |
+| `cn.enaium.ffmpeg:libavfilter-kmp:1.0.2-fixed.9.1.0` | `libavfilter` |
+| `cn.enaium.ffmpeg:libswscale-kmp:1.0.2-fixed.9.1.0` | `libswscale` |
+| `cn.enaium.ffmpeg:libswresample-kmp:1.0.2-fixed.9.1.0` | `libswresample` |
+| `cn.enaium.ffmpeg:libavdevice-kmp:1.0.2-fixed.9.1.0` | `libavdevice` |
 
 `ffmpeg-kmp` is the aggregate: it re-exports the seven library bindings and the
 root-package type aliases. Each `lib*-kmp` artifact can also be used
@@ -119,10 +119,10 @@ default initializer reads both files relative to the installed module; pass
 
 ```kotlin
 dependencies {
-    implementation("cn.enaium.ffmpeg:ffmpeg-kmp:1.0.1-fixed.9.1.0")
+    implementation("cn.enaium.ffmpeg:ffmpeg-kmp:1.0.2-fixed.9.1.0")
     // or only what you need:
-    implementation("cn.enaium.ffmpeg:libavcodec-kmp:1.0.1-fixed.9.1.0")
-    implementation("cn.enaium.ffmpeg:libavformat-kmp:1.0.1-fixed.9.1.0")
+    implementation("cn.enaium.ffmpeg:libavcodec-kmp:1.0.2-fixed.9.1.0")
+    implementation("cn.enaium.ffmpeg:libavformat-kmp:1.0.2-fixed.9.1.0")
 }
 ```
 
@@ -395,6 +395,21 @@ LGPL build (`hflip`, `vflip`, `negate`, `gblur`, `hue`, `edgedetect`); GPL-only
 filters such as `boxblur` and `eq` are not included. Recording files are written
 under the process working directory on desktop and under the app-specific
 external files directory on Android.
+
+The low-level bindings are demonstrated in
+`examples/ffmpeg-core/src/commonMain/kotlin/cn/enaium/ffmpeg/example/core/ExtendedApiShowcase.kt`:
+`AvBufferRef`, `AvChannelLayout`, `AvImage`/`AvSamples`, packet side data and
+references, bitstream filters, codec parsers, custom AVIO and dynamic buffers,
+metadata, `seekFile`/`findBestStream`/`flush`, filter graph parsing and
+segments, buffersink queries, swscale colorspace and slice APIs, swresample
+layouts/raw conversion/compensation, and libavdevice discovery/control messages.
+Run it without opening a window:
+
+```bash
+./gradlew :examples:camera-ffmpeg:jvmRun --args="--showcase"
+# Native desktop entry point:
+CAMERA_FFMPEG_SHOWCASE=1 ./gradlew :examples:camera-ffmpeg:runDebugExecutableMacosArm64
+```
 
 ## License
 

@@ -49,6 +49,7 @@ fun sdlMain(argc: Int, argv: CPointer<CPointerVar<ByteVar>>?): Int {
         recording = record,
         recordingPath = env("CAMERA_FFMPEG_RECORD_PATH") ?: "camera-ffmpeg-android.mp4",
         quitAfterMillis = 0,
+        showcase = env("CAMERA_FFMPEG_SHOWCASE") == "1",
     )
     val uiScale = env("CAMERA_FFMPEG_DPI_SCALE")?.toFloatOrNull() ?: 1f
     println(
