@@ -14,6 +14,7 @@
 
 #include "ffmpeg_kmp.h"
 
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -305,16 +306,37 @@ int fk_frame_get_linesize(void *frame, int plane) {
     return ((AVFrame *)frame)->linesize[plane];
 }
 
+static int fk_frame_is_audio(const AVFrame *f) {
+    return f && f->nb_samples > 0 && f->width <= 0;
+}
+
+static int fk_frame_plane_limit(const AVFrame *f) {
+    if (!f) return 0;
+    if (fk_frame_is_audio(f)) {
+        int channels = f->ch_layout.nb_channels;
+        if (channels <= 0) return 0;
+        return av_sample_fmt_is_planar(f->format) ? channels : 1;
+    }
+    return AV_NUM_DATA_POINTERS;
+}
+
+static uint8_t *fk_frame_plane_ptr(AVFrame *f, int plane) {
+    if (!f || plane < 0 || plane >= fk_frame_plane_limit(f)) return NULL;
+    if (f->extended_data) return f->extended_data[plane];
+    if (plane >= AV_NUM_DATA_POINTERS) return NULL;
+    return f->data[plane];
+}
+
 int fk_frame_get_plane_size(void *frame, int plane) {
     AVFrame *f = frame;
-    if (!f || plane < 0 || plane >= AV_NUM_DATA_POINTERS) return 0;
+    if (!f || plane < 0 || plane >= fk_frame_plane_limit(f)) return 0;
 
-    if (f->nb_samples > 0 && f->width <= 0) {
+    if (fk_frame_is_audio(f)) {
         int bytes = av_get_bytes_per_sample(f->format);
         int channels = f->ch_layout.nb_channels;
         if (bytes <= 0 || channels <= 0) return 0;
         if (av_sample_fmt_is_planar(f->format)) {
-            return f->linesize[0] > 0 ? f->linesize[0] / channels : f->nb_samples * bytes;
+            return f->linesize[0] > 0 ? f->linesize[0] : f->nb_samples * bytes;
         }
         return f->linesize[0] > 0 ? f->linesize[0] : f->nb_samples * bytes * channels;
     }
@@ -331,10 +353,11 @@ int fk_frame_get_plane_size(void *frame, int plane) {
 
 int fk_frame_copy_plane(void *frame, int plane, uint8_t *out, int out_size) {
     AVFrame *f = frame;
-    if (!f || !out || out_size < 0 || plane < 0 || plane >= AV_NUM_DATA_POINTERS) {
+    if (!f || out_size < 0 || (out_size > 0 && !out) ||
+        plane < 0 || plane >= fk_frame_plane_limit(f)) {
         return AVERROR(EINVAL);
     }
-    const uint8_t *src = f->extended_data ? f->extended_data[plane] : f->data[plane];
+    const uint8_t *src = fk_frame_plane_ptr(f, plane);
     if (!src) return 0;
     int size = fk_frame_get_plane_size(f, plane);
     if (size > out_size) size = out_size;
@@ -344,11 +367,12 @@ int fk_frame_copy_plane(void *frame, int plane, uint8_t *out, int out_size) {
 
 int fk_frame_write_plane(void *frame, int plane, const uint8_t *data, int data_size) {
     AVFrame *f = frame;
-    if (!f || !data || data_size < 0 || plane < 0 || plane >= AV_NUM_DATA_POINTERS) {
+    if (!f || (data_size > 0 && !data) || data_size < 0 ||
+        plane < 0 || plane >= fk_frame_plane_limit(f)) {
         return AVERROR(EINVAL);
     }
-    uint8_t *dst = f->extended_data ? f->extended_data[plane] : f->data[plane];
-    if (!dst) return AVERROR(EINVAL);
+    uint8_t *dst = fk_frame_plane_ptr(f, plane);
+    if (!dst) return data_size == 0 ? 0 : AVERROR(EINVAL);
     int size = fk_frame_get_plane_size(f, plane);
     if (data_size < size) size = data_size;
     if (size > 0) memcpy(dst, data, (size_t)size);
@@ -413,7 +437,7 @@ int fk_buffer_get_size(void *ref) {
 
 int fk_buffer_copy_data(void *ref, uint8_t *out, int out_size) {
     AVBufferRef *r = ref;
-    if (!r || !out || out_size < 0) return AVERROR(EINVAL);
+    if (!r || out_size < 0 || (out_size > 0 && !out)) return AVERROR(EINVAL);
     int size = r->size;
     if (size > out_size) size = out_size;
     if (size > 0 && r->data) memcpy(out, r->data, (size_t)size);
@@ -422,9 +446,11 @@ int fk_buffer_copy_data(void *ref, uint8_t *out, int out_size) {
 
 int fk_buffer_write_data(void *ref, const uint8_t *data, int size) {
     AVBufferRef *r = ref;
-    if (!r || !data || size < 0 || !av_buffer_is_writable(r)) return AVERROR(EACCES);
+    if (!r || size < 0 || !av_buffer_is_writable(r)) return AVERROR(EACCES);
+    if (size == 0) return 0;
+    if (!data) return AVERROR(EINVAL);
     if (size > r->size) size = r->size;
-    if (size > 0) memcpy(r->data, data, (size_t)size);
+    if (size > 0 && r->data) memcpy(r->data, data, (size_t)size);
     return size;
 }
 
@@ -563,13 +589,13 @@ int fk_get_planar_sample_fmt(int format) {
 
 int fk_opt_set(void *obj, const char *name, const char *value) {
     if (!obj || !name) return AVERROR(EINVAL);
-    return av_opt_set(obj, name, value, 0);
+    return av_opt_set(obj, name, value, AV_OPT_SEARCH_CHILDREN);
 }
 
 const char *fk_opt_get(void *obj, const char *name) {
     if (!obj || !name) return NULL;
     uint8_t *value = NULL;
-    int ret = av_opt_get(obj, name, 0, &value);
+    int ret = av_opt_get(obj, name, AV_OPT_SEARCH_CHILDREN, &value);
     if (ret < 0) {
         av_free(value);
         fk_set_last_error(ret);
@@ -580,26 +606,26 @@ const char *fk_opt_get(void *obj, const char *name) {
 
 int fk_opt_set_int(void *obj, const char *name, fk_i64 value) {
     if (!obj || !name) return AVERROR(EINVAL);
-    return av_opt_set_int(obj, name, (int64_t)value, 0);
+    return av_opt_set_int(obj, name, (int64_t)value, AV_OPT_SEARCH_CHILDREN);
 }
 
 fk_i64 fk_opt_get_int(void *obj, const char *name, fk_i64 fallback) {
     if (!obj || !name) return fallback;
     int64_t value = 0;
-    int ret = av_opt_get_int(obj, name, 0, &value);
+    int ret = av_opt_get_int(obj, name, AV_OPT_SEARCH_CHILDREN, &value);
     if (ret < 0) return fallback;
     return (fk_i64)value;
 }
 
 int fk_opt_set_double(void *obj, const char *name, double value) {
     if (!obj || !name) return AVERROR(EINVAL);
-    return av_opt_set_double(obj, name, value, 0);
+    return av_opt_set_double(obj, name, value, AV_OPT_SEARCH_CHILDREN);
 }
 
 double fk_opt_get_double(void *obj, const char *name, double fallback) {
     if (!obj || !name) return fallback;
     double value = 0.0;
-    int ret = av_opt_get_double(obj, name, 0, &value);
+    int ret = av_opt_get_double(obj, name, AV_OPT_SEARCH_CHILDREN, &value);
     if (ret < 0) return fallback;
     return value;
 }
@@ -723,7 +749,7 @@ int fk_avctx_get_extradata_size(void *ctx) {
 
 int fk_avctx_copy_extradata(void *ctx, uint8_t *out, int out_size) {
     AVCodecContext *c = ctx;
-    if (!c || !out || out_size < 0) return AVERROR(EINVAL);
+    if (!c || out_size < 0 || (out_size > 0 && !out)) return AVERROR(EINVAL);
     int size = c->extradata_size;
     if (size > out_size) size = out_size;
     if (size > 0 && c->extradata) memcpy(out, c->extradata, (size_t)size);
@@ -809,11 +835,11 @@ int fk_packet_alloc_data(void *packet, int size) {
 
 int fk_packet_set_data(void *packet, const uint8_t *data, int size) {
     AVPacket *p = packet;
-    if (!p || !data || size < 0) return AVERROR(EINVAL);
+    if (!p || size < 0 || (size > 0 && !data)) return AVERROR(EINVAL);
     av_packet_unref(p);
     int ret = av_new_packet(p, size);
     if (ret < 0) return ret;
-    memcpy(p->data, data, (size_t)size);
+    if (size > 0) memcpy(p->data, data, (size_t)size);
     return 0;
 }
 
@@ -821,7 +847,7 @@ int fk_packet_get_size(void *packet) { return packet ? ((AVPacket *)packet)->siz
 
 int fk_packet_copy_data(void *packet, uint8_t *out, int out_size) {
     AVPacket *p = packet;
-    if (!p || !out || out_size < 0) return AVERROR(EINVAL);
+    if (!p || out_size < 0 || (out_size > 0 && !out)) return AVERROR(EINVAL);
     int size = p->size;
     if (size > out_size) size = out_size;
     if (size > 0 && p->data) memcpy(out, p->data, (size_t)size);
@@ -860,23 +886,33 @@ void fk_packet_rescale_ts(void *packet, int src_num, int src_den, int dst_num, i
 }
 
 int fk_packet_ref(void *dst, void *src) {
-    if (!dst || !src) return AVERROR(EINVAL);
+    if (!dst || !src || dst == src) return AVERROR(EINVAL);
+    av_packet_unref(dst);
     return av_packet_ref(dst, src);
 }
 
 int fk_packet_copy_props(void *dst, void *src) {
     if (!dst || !src) return AVERROR(EINVAL);
+    if (dst == src) return 0;
+    av_packet_free_side_data(dst);
+    av_buffer_unref(&((AVPacket *)dst)->opaque_ref);
     return av_packet_copy_props(dst, src);
 }
 
 void fk_packet_move_ref(void *dst, void *src) {
-    if (!dst || !src) return;
+    if (!dst || !src || dst == src) return;
+    av_packet_unref(dst);
     av_packet_move_ref(dst, src);
 }
 
 void *fk_packet_clone(void *src) {
-    if (!src) return NULL;
-    return av_packet_clone(src);
+    if (!src) {
+        fk_set_last_error(AVERROR(EINVAL));
+        return NULL;
+    }
+    AVPacket *cloned = av_packet_clone(src);
+    if (!cloned) fk_set_last_error(AVERROR(ENOMEM));
+    return cloned;
 }
 
 int fk_packet_make_refcounted(void *packet) {
@@ -901,12 +937,14 @@ int fk_packet_set_side_data(void *packet, int type, const uint8_t *data, int siz
 int fk_packet_get_side_data_size(void *packet, int type) {
     if (!packet) return AVERROR(EINVAL);
     size_t size = 0;
-    av_packet_get_side_data(packet, (enum AVPacketSideDataType)type, &size);
+    const uint8_t *data = av_packet_get_side_data(
+        packet, (enum AVPacketSideDataType)type, &size);
+    if (!data) return AVERROR(ENOENT);
     return (int)size;
 }
 
 int fk_packet_copy_side_data(void *packet, int type, uint8_t *out, int out_size) {
-    if (!packet || !out || out_size < 0) return AVERROR(EINVAL);
+    if (!packet || out_size < 0 || (out_size > 0 && !out)) return AVERROR(EINVAL);
     size_t size = 0;
     const uint8_t *data = av_packet_get_side_data(packet, (enum AVPacketSideDataType)type, &size);
     if (!data) return 0;
@@ -916,8 +954,15 @@ int fk_packet_copy_side_data(void *packet, int type, uint8_t *out, int out_size)
 }
 
 int fk_packet_remove_side_data(void *packet, int type) {
-    if (!packet) return AVERROR(EINVAL);
-    return av_packet_shrink_side_data(packet, (enum AVPacketSideDataType)type, 0);
+    AVPacket *p = packet;
+    if (!p) return AVERROR(EINVAL);
+    size_t size = 0;
+    if (!av_packet_get_side_data(p, (enum AVPacketSideDataType)type, &size)) {
+        return AVERROR(ENOENT);
+    }
+    av_packet_side_data_remove(p->side_data, &p->side_data_elems,
+                               (enum AVPacketSideDataType)type);
+    return 0;
 }
 
 const char *fk_packet_side_data_name(int type) {
@@ -1055,7 +1100,7 @@ int fk_codecpar_get_extradata_size(void *par) {
 
 int fk_codecpar_copy_extradata(void *par, uint8_t *out, int out_size) {
     AVCodecParameters *p = par;
-    if (!p || !out || out_size < 0) return AVERROR(EINVAL);
+    if (!p || out_size < 0 || (out_size > 0 && !out)) return AVERROR(EINVAL);
     int size = p->extradata_size;
     if (size > out_size) size = out_size;
     if (size > 0 && p->extradata) memcpy(out, p->extradata, (size_t)size);
@@ -1115,7 +1160,9 @@ void *fk_bsf_get_codec_parameters(void *ctx, int output) {
 }
 
 void *fk_parser_init(int codec_id) {
-    return av_parser_init(codec_id);
+    void *parser = av_parser_init(codec_id);
+    if (!parser) fk_set_last_error(AVERROR(EINVAL));
+    return parser;
 }
 
 void fk_parser_close(void *parser) {
@@ -1123,7 +1170,8 @@ void fk_parser_close(void *parser) {
 }
 
 int fk_parser_parse(void *parser, void *avctx, const uint8_t *data, int data_size,
-                    uint8_t *out, int out_size) {
+                    uint8_t *out, int out_size, int *consumed) {
+    if (consumed) *consumed = 0;
     if (!parser || !avctx || data_size < 0 || out_size < 0 || (data_size > 0 && !data)) {
         return AVERROR(EINVAL);
     }
@@ -1137,38 +1185,78 @@ int fk_parser_parse(void *parser, void *avctx, const uint8_t *data, int data_siz
     int outbuf_size = 0;
     int ret = av_parser_parse2(parser, avctx, &outbuf, &outbuf_size,
                                input, data_size, AV_NOPTS_VALUE, AV_NOPTS_VALUE, 0);
+    if (ret >= 0 && consumed) *consumed = ret;
+    if (ret < 0) {
+        av_free(input);
+        return ret;
+    }
+    if (outbuf_size < 0 || outbuf_size > out_size) {
+        av_free(input);
+        return AVERROR(ENOSPC);
+    }
+    if (outbuf_size > 0) {
+        if (!out || !outbuf) {
+            av_free(input);
+            return AVERROR(EINVAL);
+        }
+        /* Some parsers return a pointer directly into the input buffer. */
+        memcpy(out, outbuf, (size_t)outbuf_size);
+    }
     av_free(input);
-    if (ret < 0) return ret;
-    if (outbuf_size > out_size) return AVERROR(ENOSPC);
-    if (outbuf_size > 0 && out && outbuf) memcpy(out, outbuf, (size_t)outbuf_size);
     return outbuf_size;
 }
 
 /* ==================== libavformat ==================== */
 
+#define FK_AVIO_OPS_MAGIC UINT64_C(0x464B41564F505331)
+
 typedef struct fk_avio_ops {
+    uint64_t magic;
     void *opaque;
     fk_avio_read_cb read_cb;
     fk_avio_write_cb write_cb;
     fk_avio_seek_cb seek_cb;
+    int active_callbacks;
 } fk_avio_ops;
 
 static int fk_avio_read_trampoline(void *opaque, uint8_t *buf, int buf_size) {
     fk_avio_ops *ops = opaque;
     if (!ops || !ops->read_cb) return AVERROR(EINVAL);
-    return ops->read_cb(ops->opaque, buf, buf_size);
+    __atomic_add_fetch(&ops->active_callbacks, 1, __ATOMIC_SEQ_CST);
+    int ret = ops->read_cb(ops->opaque, buf, buf_size);
+    __atomic_sub_fetch(&ops->active_callbacks, 1, __ATOMIC_SEQ_CST);
+    return ret;
 }
 
 static int fk_avio_write_trampoline(void *opaque, const uint8_t *buf, int buf_size) {
     fk_avio_ops *ops = opaque;
     if (!ops || !ops->write_cb) return AVERROR(EINVAL);
-    return ops->write_cb(ops->opaque, buf, buf_size);
+    __atomic_add_fetch(&ops->active_callbacks, 1, __ATOMIC_SEQ_CST);
+    int ret = ops->write_cb(ops->opaque, buf, buf_size);
+    __atomic_sub_fetch(&ops->active_callbacks, 1, __ATOMIC_SEQ_CST);
+    if (ret >= 0 && ret != buf_size) return AVERROR(EIO);
+    return ret;
 }
 
 static int64_t fk_avio_seek_trampoline(void *opaque, int64_t offset, int whence) {
     fk_avio_ops *ops = opaque;
     if (!ops || !ops->seek_cb) return AVERROR(ENOSYS);
-    return (int64_t)ops->seek_cb(ops->opaque, (fk_i64)offset, whence);
+    __atomic_add_fetch(&ops->active_callbacks, 1, __ATOMIC_SEQ_CST);
+    int64_t ret = (int64_t)ops->seek_cb(ops->opaque, (fk_i64)offset, whence);
+    __atomic_sub_fetch(&ops->active_callbacks, 1, __ATOMIC_SEQ_CST);
+    return ret;
+}
+
+static fk_avio_ops *fk_avio_custom_ops(void *avio) {
+    AVIOContext *ctx = avio;
+    if (!ctx || !ctx->opaque) return NULL;
+    if (ctx->read_packet != fk_avio_read_trampoline &&
+        ctx->write_packet != fk_avio_write_trampoline &&
+        ctx->seek != fk_avio_seek_trampoline) {
+        return NULL;
+    }
+    fk_avio_ops *ops = ctx->opaque;
+    return ops->magic == FK_AVIO_OPS_MAGIC ? ops : NULL;
 }
 
 void *fk_avio_alloc(int buffer_size, int write_flag, void *opaque,
@@ -1183,6 +1271,7 @@ void *fk_avio_alloc(int buffer_size, int write_flag, void *opaque,
         fk_set_last_error(AVERROR(ENOMEM));
         return NULL;
     }
+    ops->magic = FK_AVIO_OPS_MAGIC;
     ops->opaque = opaque;
     ops->read_cb = read_cb;
     ops->write_cb = write_cb;
@@ -1211,14 +1300,28 @@ void *fk_avio_alloc(int buffer_size, int write_flag, void *opaque,
     return ctx;
 }
 
-void fk_avio_free(void *avio) {
+int fk_avio_free(void *avio) {
     AVIOContext *ctx = avio;
-    if (!ctx) return;
-    fk_avio_ops *ops = ctx->opaque;
+    if (!ctx) return 0;
+    fk_avio_ops *ops = fk_avio_custom_ops(ctx);
+    if (!ops) {
+        fk_set_last_error(AVERROR(EINVAL));
+        return AVERROR(EINVAL);
+    }
+    if (__atomic_load_n(&ops->active_callbacks, __ATOMIC_SEQ_CST) > 0) {
+        fk_set_last_error(AVERROR(EAGAIN));
+        return AVERROR(EAGAIN);
+    }
+    avio_flush(ctx);
+    if (__atomic_load_n(&ops->active_callbacks, __ATOMIC_SEQ_CST) > 0) {
+        fk_set_last_error(AVERROR(EAGAIN));
+        return AVERROR(EAGAIN);
+    }
     unsigned char *buffer = ctx->buffer;
     avio_context_free(&ctx);
     av_free(buffer);
     av_free(ops);
+    return 0;
 }
 
 void fk_avio_flush(void *avio) {
@@ -1226,9 +1329,8 @@ void fk_avio_flush(void *avio) {
 }
 
 void *fk_avio_get_opaque(void *avio) {
-    AVIOContext *ctx = avio;
-    if (!ctx || !ctx->opaque) return NULL;
-    return ((fk_avio_ops *)ctx->opaque)->opaque;
+    fk_avio_ops *ops = fk_avio_custom_ops(avio);
+    return ops ? ops->opaque : NULL;
 }
 
 void *fk_avio_open(const char *url, int flags, void *dict) {
@@ -1251,14 +1353,20 @@ void fk_avio_close(void *avio) {
 }
 
 int fk_avio_read(void *avio, uint8_t *out, int size) {
-    if (!avio || !out || size < 0) return AVERROR(EINVAL);
-    return avio_read(avio, out, size);
+    AVIOContext *ctx = avio;
+    if (!ctx || ctx->write_flag || size < 0 || (size > 0 && !out)) {
+        return AVERROR(EINVAL);
+    }
+    if (size == 0) return 0;
+    return avio_read(ctx, out, size);
 }
 
 int fk_avio_write(void *avio, const uint8_t *data, int size) {
     AVIOContext *ctx = avio;
-    if (!ctx || !data || size < 0) return AVERROR(EINVAL);
-    avio_write(ctx, data, size);
+    if (!ctx || !ctx->write_flag || size < 0 || (size > 0 && !data)) {
+        return AVERROR(EINVAL);
+    }
+    if (size > 0) avio_write(ctx, data, size);
     return ctx->error;
 }
 
@@ -1293,8 +1401,8 @@ typedef struct fk_dyn_buf {
 void *fk_avio_open_dyn_buf(void) {
     AVIOContext *ctx = NULL;
     int ret = avio_open_dyn_buf(&ctx);
-    if (ret < 0) {
-        fk_set_last_error(ret);
+    if (ret < 0 || !ctx) {
+        fk_set_last_error(ret < 0 ? ret : AVERROR(ENOMEM));
         return NULL;
     }
     return ctx;
@@ -1329,7 +1437,7 @@ int fk_avio_dyn_buf_size(void *result) {
 
 int fk_avio_dyn_buf_copy(void *result, uint8_t *out, int out_size) {
     fk_dyn_buf *buf = result;
-    if (!buf || !out || out_size < 0) return AVERROR(EINVAL);
+    if (!buf || out_size < 0 || (out_size > 0 && !out)) return AVERROR(EINVAL);
     int size = buf->size < out_size ? buf->size : out_size;
     if (size > 0 && buf->data) memcpy(out, buf->data, (size_t)size);
     return size;
@@ -1476,7 +1584,7 @@ void *fk_input_open_format(const char *url, const char *format_name, void *dict)
 }
 
 void *fk_input_open_avio(void *avio, const char *format_name, void *dict) {
-    if (!avio) {
+    if (!avio || ((AVIOContext *)avio)->write_flag) {
         fk_set_last_error(AVERROR(EINVAL));
         return NULL;
     }
@@ -1568,7 +1676,7 @@ void *fk_output_open(const char *format_name, const char *filename) {
 }
 
 void *fk_output_open_avio(const char *format_name, void *avio) {
-    if (!format_name || !avio) {
+    if (!format_name || !avio || !((AVIOContext *)avio)->write_flag) {
         fk_set_last_error(AVERROR(EINVAL));
         return NULL;
     }
@@ -1690,7 +1798,11 @@ const char *fk_filter_description_at(int index) {
     return filter ? filter->description : NULL;
 }
 
-void *fk_graph_alloc(void) { return avfilter_graph_alloc(); }
+void *fk_graph_alloc(void) {
+    AVFilterGraph *graph = avfilter_graph_alloc();
+    if (!graph) fk_set_last_error(AVERROR(ENOMEM));
+    return graph;
+}
 
 void fk_graph_free(void *graph) {
     AVFilterGraph *g = graph;
@@ -1700,9 +1812,15 @@ void fk_graph_free(void *graph) {
 
 void *fk_graph_create_filter(void *graph, const char *name, const char *instance_name,
                              const char *args) {
-    if (!graph || !name) return NULL;
+    if (!graph || !name) {
+        fk_set_last_error(AVERROR(EINVAL));
+        return NULL;
+    }
     const AVFilter *filter = avfilter_get_by_name(name);
-    if (!filter) return NULL;
+    if (!filter) {
+        fk_set_last_error(AVERROR(EINVAL));
+        return NULL;
+    }
     AVFilterContext *ctx = NULL;
     int ret = avfilter_graph_create_filter(&ctx, filter, instance_name, args, NULL, graph);
     if (ret < 0) {
@@ -1908,7 +2026,7 @@ int fk_sws_scale(void *ctx, void *dst, void *src) {
 }
 
 int fk_sws_frame_start(void *ctx, void *dst, void *src) {
-    if (!ctx || !dst) return AVERROR(EINVAL);
+    if (!ctx || !dst || !src) return AVERROR(EINVAL);
     return sws_frame_start(ctx, dst, src);
 }
 
@@ -2012,6 +2130,28 @@ int fk_sws_set_colorspace(void *ctx, int src_range, int dst_range, int brightnes
 
 /* ==================== libswresample ==================== */
 
+/* Opaque handle: SwrContext plus the channel mapping it borrows. */
+typedef struct fk_swr {
+    SwrContext *ctx;
+    int *channel_map;
+} fk_swr;
+
+static SwrContext *fk_swr_get(void *handle) {
+    return handle ? ((fk_swr *)handle)->ctx : NULL;
+}
+
+static void *fk_swr_wrap(SwrContext *ctx) {
+    if (!ctx) return NULL;
+    fk_swr *handle = av_mallocz(sizeof(*handle));
+    if (!handle) {
+        swr_free(&ctx);
+        fk_set_last_error(AVERROR(ENOMEM));
+        return NULL;
+    }
+    handle->ctx = ctx;
+    return handle;
+}
+
 void *fk_swr_alloc_set_opts(int out_sample_rate, int out_format, int out_channels,
                             int in_sample_rate, int in_format, int in_channels) {
     if (out_channels <= 0 || in_channels <= 0) {
@@ -2030,7 +2170,7 @@ void *fk_swr_alloc_set_opts(int out_sample_rate, int out_format, int out_channel
         fk_set_last_error(ret);
         return NULL;
     }
-    return ctx;
+    return fk_swr_wrap(ctx);
 }
 
 void *fk_swr_alloc_set_opts2(void *out_layout, int out_format, int out_rate,
@@ -2047,89 +2187,134 @@ void *fk_swr_alloc_set_opts2(void *out_layout, int out_format, int out_rate,
         fk_set_last_error(ret);
         return NULL;
     }
-    return ctx;
+    return fk_swr_wrap(ctx);
 }
 
 int fk_swr_init(void *ctx) {
-    return ctx ? swr_init(ctx) : AVERROR(EINVAL);
+    SwrContext *s = fk_swr_get(ctx);
+    return s ? swr_init(s) : AVERROR(EINVAL);
 }
 
 int fk_swr_is_initialized(void *ctx) {
-    return ctx ? swr_is_initialized(ctx) : 0;
+    SwrContext *s = fk_swr_get(ctx);
+    return s ? swr_is_initialized(s) : 0;
 }
 
 void fk_swr_close(void *ctx) {
-    if (ctx) swr_close(ctx);
+    SwrContext *s = fk_swr_get(ctx);
+    if (s) swr_close(s);
 }
 
 int fk_swr_convert(void *ctx, void *out, int out_count, void *in, int in_count) {
-    if (!ctx || !out) return AVERROR(EINVAL);
+    SwrContext *s = fk_swr_get(ctx);
+    if (!s || !out || out_count < 0 || in_count < 0) return AVERROR(EINVAL);
     AVFrame *out_frame = out;
     AVFrame *in_frame = in;
-    return swr_convert(ctx,
-                       (uint8_t *const *)out_frame->data, out_count,
-                       in_frame ? (const uint8_t *const *)in_frame->data : NULL,
-                       in_count);
+    uint8_t **out_data = out_frame->extended_data
+                             ? out_frame->extended_data
+                             : out_frame->data;
+    const uint8_t *const *in_data = NULL;
+    if (in_frame) {
+        in_data = (const uint8_t *const *)(in_frame->extended_data
+                                               ? in_frame->extended_data
+                                               : in_frame->data);
+    }
+    return swr_convert(s, out_data, out_count, in_data, in_count);
 }
 
 int fk_swr_convert_frame(void *ctx, void *out, void *in) {
-    if (!ctx || !out) return AVERROR(EINVAL);
-    return swr_convert_frame(ctx, out, in);
+    SwrContext *s = fk_swr_get(ctx);
+    if (!s || !out) return AVERROR(EINVAL);
+    return swr_convert_frame(s, out, in);
 }
 
 int fk_swr_get_out_samples(void *ctx, int in_samples) {
-    return ctx ? swr_get_out_samples(ctx, in_samples) : AVERROR(EINVAL);
+    SwrContext *s = fk_swr_get(ctx);
+    return s ? swr_get_out_samples(s, in_samples) : AVERROR(EINVAL);
 }
 
 fk_i64 fk_swr_get_delay(void *ctx, fk_i64 base) {
-    if (!ctx) return 0;
-    return (fk_i64)swr_get_delay(ctx, (int64_t)base);
+    SwrContext *s = fk_swr_get(ctx);
+    if (!s) return 0;
+    return (fk_i64)swr_get_delay(s, (int64_t)base);
 }
 
 int fk_swr_set_compensation(void *ctx, int sample_delta, int compensation_distance) {
-    return ctx ? swr_set_compensation(ctx, sample_delta, compensation_distance)
-               : AVERROR(EINVAL);
+    SwrContext *s = fk_swr_get(ctx);
+    return s ? swr_set_compensation(s, sample_delta, compensation_distance)
+             : AVERROR(EINVAL);
 }
 
-int fk_swr_set_channel_mapping(void *ctx, const uint8_t *map_bytes, int count) {
-    if (!ctx || !map_bytes || count <= 0) return AVERROR(EINVAL);
-    int *map = av_mallocz(sizeof(int) * (size_t)count);
+int fk_swr_set_channel_mapping(void *handle, const uint8_t *map_bytes,
+                               int map_bytes_size, int count) {
+    fk_swr *h = handle;
+    if (!h || !h->ctx || !map_bytes || count <= 0 || map_bytes_size < 0 ||
+        count > INT_MAX / 4 || (size_t)count * 4 > (size_t)map_bytes_size) {
+        return AVERROR(EINVAL);
+    }
+    AVChannelLayout input_layout;
+    memset(&input_layout, 0, sizeof(input_layout));
+    int ret = av_opt_get_chlayout(h->ctx, "ichl", 0, &input_layout);
+    if (ret < 0) return ret;
+    int channels = input_layout.nb_channels;
+    av_channel_layout_uninit(&input_layout);
+    if (channels <= 0 || count != channels) return AVERROR(EINVAL);
+
+    int *map = av_malloc_array((size_t)count, sizeof(int));
     if (!map) return AVERROR(ENOMEM);
     for (int i = 0; i < count; i++) {
+        size_t offset = (size_t)i * 4;
         int32_t value = (int32_t)(
-            (uint32_t)map_bytes[i * 4] |
-            ((uint32_t)map_bytes[i * 4 + 1] << 8) |
-            ((uint32_t)map_bytes[i * 4 + 2] << 16) |
-            ((uint32_t)map_bytes[i * 4 + 3] << 24));
+            (uint32_t)map_bytes[offset] |
+            ((uint32_t)map_bytes[offset + 1] << 8) |
+            ((uint32_t)map_bytes[offset + 2] << 16) |
+            ((uint32_t)map_bytes[offset + 3] << 24));
+        if (value < -1 || value >= channels) {
+            av_free(map);
+            return AVERROR(EINVAL);
+        }
         map[i] = value;
     }
-    int ret = swr_set_channel_mapping(ctx, map);
-    av_free(map);
-    return ret;
+    /* swr_set_channel_mapping only retains the pointer. */
+    ret = swr_set_channel_mapping(h->ctx, map);
+    if (ret < 0) {
+        av_free(map);
+        return ret;
+    }
+    av_free(h->channel_map);
+    h->channel_map = map;
+    return 0;
 }
 
 int fk_swr_drop_output(void *ctx, int count) {
-    return ctx ? swr_drop_output(ctx, count) : AVERROR(EINVAL);
+    SwrContext *s = fk_swr_get(ctx);
+    return s ? swr_drop_output(s, count) : AVERROR(EINVAL);
 }
 
 int fk_swr_inject_silence(void *ctx, int count) {
-    return ctx ? swr_inject_silence(ctx, count) : AVERROR(EINVAL);
+    SwrContext *s = fk_swr_get(ctx);
+    return s ? swr_inject_silence(s, count) : AVERROR(EINVAL);
 }
 
 fk_i64 fk_swr_next_pts(void *ctx, fk_i64 pts) {
-    if (!ctx) return 0;
-    return (fk_i64)swr_next_pts(ctx, (int64_t)pts);
+    SwrContext *s = fk_swr_get(ctx);
+    if (!s) return 0;
+    return (fk_i64)swr_next_pts(s, (int64_t)pts);
 }
 
 int fk_swr_config_frame(void *ctx, void *out, void *in) {
-    if (!ctx) return AVERROR(EINVAL);
-    return swr_config_frame(ctx, out, in);
+    SwrContext *s = fk_swr_get(ctx);
+    if (!s) return AVERROR(EINVAL);
+    return swr_config_frame(s, out, in);
 }
 
-void fk_swr_free(void *ctx) {
-    SwrContext *c = ctx;
-    if (!c) return;
-    swr_free(&c);
+void fk_swr_free(void *handle) {
+    fk_swr *h = handle;
+    if (!h) return;
+    SwrContext *c = h->ctx;
+    if (c) swr_free(&c);
+    av_free(h->channel_map);
+    av_free(h);
 }
 
 /* ==================== libavdevice ==================== */
@@ -2229,13 +2414,13 @@ int fk_device_list_media_type_at(void *list, int index, int media_index) {
 }
 
 int fk_device_app_to_dev_control_message(void *ctx, int type, const uint8_t *data, int data_size) {
-    if (!ctx || data_size < 0) return AVERROR(EINVAL);
+    if (!ctx || data_size < 0 || (data_size > 0 && !data)) return AVERROR(EINVAL);
     return avdevice_app_to_dev_control_message(ctx, (enum AVAppToDevMessageType)type,
                                                (void *)data, (size_t)data_size);
 }
 
 int fk_device_dev_to_app_control_message(void *ctx, int type, const uint8_t *data, int data_size) {
-    if (!ctx || data_size < 0) return AVERROR(EINVAL);
+    if (!ctx || data_size < 0 || (data_size > 0 && !data)) return AVERROR(EINVAL);
     return avdevice_dev_to_app_control_message(ctx, (enum AVDevToAppMessageType)type,
                                                (void *)data, (size_t)data_size);
 }

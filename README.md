@@ -185,11 +185,14 @@ AvioContext.create(
 ```
 
 `read` fills the supplied buffer and returns the number of bytes read (or
-`AvError.EOF`/another negative `AVERROR`). `writeCallback` returns the number of
-bytes consumed or a negative error. `seek` returns the new position or
+`AvError.EOF`/another negative `AVERROR`). `writeCallback` must write the whole
+buffer and return `buffer.size`, or return a negative error (partial returns are
+treated as I/O errors). `seek` returns the new position or
 `AvioSeekWhence.SIZE`. Close the `AvFormatContext` before closing its
 `AvioContext`. When a custom `AVIOContext` is used, `AvFormatContext.close()`
-does not free it.
+does not free it. Closing a custom `AvioContext` flushes buffered writes, and
+attempting to close it from inside its own callback throws
+`IllegalStateException`.
 
 ### Decoding
 
@@ -315,8 +318,9 @@ lower-level FFmpeg APIs:
 - **libswscale** — capability queries (`Sws.isSupported*`, `Sws.test*`),
   colorspace details, raw `sws_scale`, and slice-based frame processing.
 - **libswresample** — resampler creation from explicit `AvChannelLayout`s,
-  raw `swr_convert`, delay/next-PTS, compensation, channel mapping, dropped
-  output and silence injection.
+  raw `swr_convert`, delay/next-PTS, compensation, channel mapping (create
+  with `initialize = false` before `setChannelMapping`, then call `init()`),
+  dropped output and silence injection.
 - **libavdevice** — input/output device enumeration (`listInputSources`,
   `listOutputSinks`, `listDevices`) and `app_to_dev`/`dev_to_app` control
   messages.
@@ -333,7 +337,9 @@ bsf.init()
 
 AvCodecParser.create(codec).use { parser ->
     AvCodecContext.create(codec).use { codecContext ->
-        val parsed = parser.parse(packetBytes, codecContext)
+        val result = parser.parse(packetBytes, codecContext)
+        // result.data is the parsed packet; result.consumed is the input prefix used.
+        val remaining = packetBytes.copyOfRange(result.consumed, packetBytes.size)
     }
 }
 

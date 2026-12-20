@@ -227,7 +227,13 @@ public expect object FFmpegNative {
 
     public fun parserInit(codecId: Int): Long
     public fun parserClose(parser: Long)
-    public fun parserParse(parser: Long, avctx: Long, data: ByteArray, out: ByteArray): Int
+    public fun parserParse(
+        parser: Long,
+        avctx: Long,
+        data: ByteArray,
+        out: ByteArray,
+        consumed: IntArray,
+    ): Int
 
     public fun codecparAlloc(): Long
     public fun codecparFree(par: Long)

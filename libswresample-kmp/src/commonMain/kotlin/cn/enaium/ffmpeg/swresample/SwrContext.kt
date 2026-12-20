@@ -89,7 +89,18 @@ public class SwrContext private constructor(
         )
     }
 
+    /**
+     * Sets the input-to-output channel mapping. Must be called on an
+     * uninitialized context; create with [create]'s `initialize = false`
+     * (or call [closeContext]) before calling [init].
+     */
     public fun setChannelMapping(map: IntArray) {
+        require(map.size == inputChannels) {
+            "channel map must contain $inputChannels entries, got ${map.size}"
+        }
+        require(map.all { it == -1 || it in 0 until inputChannels }) {
+            "channel map entries must be -1 or an input channel index in 0 until $inputChannels"
+        }
         val bytes = ByteArray(map.size * 4)
         map.forEachIndexed { index, value ->
             bytes[index * 4] = value.toByte()
@@ -135,6 +146,7 @@ public class SwrContext private constructor(
             outputSampleRate: Int,
             outputFormat: Int,
             outputChannels: Int,
+            initialize: Boolean = true,
         ): SwrContext {
             val handle = FFmpegNative.swrAllocSetOpts(
                 outputSampleRate,
@@ -150,11 +162,13 @@ public class SwrContext private constructor(
                     FFmpegNative.lastError(),
                 )
             }
-            try {
-                AvError.check(FFmpegNative.swrInit(handle), "swr_init")
-            } catch (error: Throwable) {
-                FFmpegNative.swrFree(handle)
-                throw error
+            if (initialize) {
+                try {
+                    AvError.check(FFmpegNative.swrInit(handle), "swr_init")
+                } catch (error: Throwable) {
+                    FFmpegNative.swrFree(handle)
+                    throw error
+                }
             }
             return SwrContext(
                 handle,
@@ -175,6 +189,7 @@ public class SwrContext private constructor(
             outputLayout: AvChannelLayout,
             outputFormat: Int,
             outputSampleRate: Int,
+            initialize: Boolean = true,
         ): SwrContext {
             val handle = FFmpegNative.swrAllocSetOpts2(
                 outputLayout.handle,
@@ -187,11 +202,13 @@ public class SwrContext private constructor(
             if (handle == 0L) {
                 throw AvException("swr_alloc_set_opts2 failed", FFmpegNative.lastError())
             }
-            try {
-                AvError.check(FFmpegNative.swrInit(handle), "swr_init")
-            } catch (error: Throwable) {
-                FFmpegNative.swrFree(handle)
-                throw error
+            if (initialize) {
+                try {
+                    AvError.check(FFmpegNative.swrInit(handle), "swr_init")
+                } catch (error: Throwable) {
+                    FFmpegNative.swrFree(handle)
+                    throw error
+                }
             }
             return SwrContext(
                 handle,

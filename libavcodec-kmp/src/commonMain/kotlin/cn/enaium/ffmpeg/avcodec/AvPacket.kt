@@ -105,7 +105,8 @@ public class AvPacket private constructor(handle: Long) : AutoCloseable {
 
     public fun sideData(type: Int): ByteArray? {
         val size = FFmpegNative.packetGetSideDataSize(handle, type)
-        if (size <= 0) return null
+        if (size < 0) return null
+        if (size == 0) return ByteArray(0)
         val out = ByteArray(size)
         val copied = FFmpegNative.packetCopySideData(handle, type, out)
         AvError.check(copied, "av_packet_get_side_data")

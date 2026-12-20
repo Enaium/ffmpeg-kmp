@@ -18,6 +18,12 @@ import kotlin.test.assertTrue
 class AvExtensionsTest {
     @Test
     fun bufferRefIsReferenceCounted() {
+        AvBufferRef.alloc(0).use { empty ->
+            assertEquals(0, empty.size)
+            assertTrue(empty.readBytes().isEmpty())
+            assertEquals(0, empty.writeBytes(ByteArray(0)))
+        }
+
         val originalBytes = ByteArray(16) { (it + 1).toByte() }
         val replacement = ByteArray(16) { (it + 32).toByte() }
         AvBufferRef.alloc(originalBytes.size).use { original ->

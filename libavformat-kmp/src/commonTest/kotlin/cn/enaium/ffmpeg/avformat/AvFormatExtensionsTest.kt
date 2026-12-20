@@ -28,9 +28,13 @@ class AvFormatExtensionsTest {
     fun dynamicBufferAndRawAvio() {
         val payload = "ffmpeg-kmp-avio".encodeToByteArray()
         AvioContext.createDynamicBuffer().use { avio ->
+            avio.write(ByteArray(0))
             avio.write(payload)
             avio.flush()
             assertContentEquals(payload, avio.finishDynamic())
+        }
+        AvioContext.createDynamicBuffer().use { avio ->
+            assertTrue(avio.finishDynamic().isEmpty())
         }
 
         var position = 0
@@ -55,6 +59,7 @@ class AvFormatExtensionsTest {
                 }
             },
         ).use { avio ->
+            assertEquals(0, avio.read(ByteArray(0)))
             val buffer = ByteArray(payload.size)
             assertEquals(payload.size, avio.read(buffer))
             assertContentEquals(payload, buffer)
@@ -123,6 +128,30 @@ class AvFormatExtensionsTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun closeInsideWriteCallbackIsRejected() {
+        var avio: AvioContext? = null
+        var rejected = false
+        AvioContext.create(
+            write = true,
+            writeCallback = AvioWriteCallback { data ->
+                try {
+                    avio?.close()
+                } catch (_: IllegalStateException) {
+                    rejected = true
+                }
+                data.size
+            },
+        ).let { created ->
+            avio = created
+            created.use {
+                it.write(ByteArray(16) { 1 })
+                it.flush()
+            }
+        }
+        assertTrue(rejected)
     }
 
     @Test

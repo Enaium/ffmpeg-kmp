@@ -435,9 +435,11 @@ public actual object FFmpegNative {
         avctx: Long,
         data: ByteArray,
         out: ByteArray,
+        consumed: IntArray,
     ): Int {
         val input = if (data.isEmpty()) 0 else WebGlue.writeBytes(data)
         val output = if (out.isEmpty()) 0 else WebGlue.alloc(out.size)
+        val consumedPtr = WebGlue.alloc(4)
         try {
             val result = i(
                 "fk_parser_parse",
@@ -447,7 +449,9 @@ public actual object FFmpegNative {
                 data.size,
                 output,
                 out.size,
+                consumedPtr,
             )
+            if (consumed.isNotEmpty()) consumed[0] = WebGlue.readInt(consumedPtr)
             if (result > 0 && output != 0) {
                 WebGlue.readBytes(output, result).copyInto(out)
             }
@@ -455,6 +459,7 @@ public actual object FFmpegNative {
         } finally {
             if (input != 0) WebGlue.free(input)
             if (output != 0) WebGlue.free(output)
+            WebGlue.free(consumedPtr)
         }
     }
 
@@ -631,7 +636,11 @@ public actual object FFmpegNative {
 
     public actual fun avioFree(avio: Long): Unit {
         if (avio == 0L) return
-        unit("fk_avio_free", avio.p())
+        val result = i("fk_avio_free", avio.p())
+        if (result < 0) {
+            val message = WebGlue.readString(i("fk_error_string", result)).orEmpty()
+            throw IllegalStateException("avio_free failed: $message")
+        }
         WebGlue.unregisterAvio(avio.toInt())
     }
 
@@ -913,11 +922,11 @@ public actual object FFmpegNative {
         i("fk_sws_test_frame", frame.p(), output)
 
     public actual fun swsGetColorspace(ctx: Long, out: ByteArray): Int {
-        if (out.isEmpty()) return i("fk_sws_get_colorspace", ctx.p(), 0, 0)
-        val pointer = WebGlue.alloc(out.size)
+        if (out.size < 20) return i("fk_sws_get_colorspace", ctx.p(), 0, 0)
+        val pointer = WebGlue.alloc(20)
         try {
-            val result = i("fk_sws_get_colorspace", ctx.p(), pointer, out.size)
-            if (result >= 0) WebGlue.readBytes(pointer, out.size).copyInto(out)
+            val result = i("fk_sws_get_colorspace", ctx.p(), pointer, 20)
+            if (result >= 0) WebGlue.readBytes(pointer, 20).copyInto(out, 0, 0, 20)
             return result
         } finally {
             WebGlue.free(pointer)
@@ -1001,10 +1010,10 @@ public actual object FFmpegNative {
         i("fk_swr_set_compensation", ctx.p(), sampleDelta, compensationDistance)
 
     public actual fun swrSetChannelMapping(ctx: Long, map: ByteArray, count: Int): Int {
-        if (map.isEmpty()) return i("fk_swr_set_channel_mapping", ctx.p(), 0, count)
+        if (map.isEmpty()) return i("fk_swr_set_channel_mapping", ctx.p(), 0, 0, count)
         val pointer = WebGlue.writeBytes(map)
         try {
-            return i("fk_swr_set_channel_mapping", ctx.p(), pointer, count)
+            return i("fk_swr_set_channel_mapping", ctx.p(), pointer, map.size, count)
         } finally {
             WebGlue.free(pointer)
         }

@@ -310,8 +310,13 @@ public actual object FFmpegNative {
 
     public actual fun parserInit(codecId: Int): Long = FFmpegJni.parserInit(codecId)
     public actual fun parserClose(parser: Long): Unit = FFmpegJni.parserClose(parser)
-    public actual fun parserParse(parser: Long, avctx: Long, data: ByteArray, out: ByteArray): Int =
-        FFmpegJni.parserParse(parser, avctx, data, out)
+    public actual fun parserParse(
+        parser: Long,
+        avctx: Long,
+        data: ByteArray,
+        out: ByteArray,
+        consumed: IntArray,
+    ): Int = FFmpegJni.parserParse(parser, avctx, data, out, consumed)
 
     public actual fun codecparAlloc(): Long = FFmpegJni.codecparAlloc()
     public actual fun codecparFree(par: Long): Unit = FFmpegJni.codecparFree(par)

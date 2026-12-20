@@ -233,7 +233,7 @@ void *fk_bsf_get_codec_parameters(void *ctx, int output);
 void *fk_parser_init(int codec_id);
 void fk_parser_close(void *parser);
 int fk_parser_parse(void *parser, void *avctx, const uint8_t *data, int data_size,
-                    uint8_t *out, int out_size);
+                    uint8_t *out, int out_size, int *consumed);
 
 int fk_packet_ref(void *dst, void *src);
 int fk_packet_copy_props(void *dst, void *src);
@@ -258,7 +258,7 @@ typedef fk_i64 (*fk_avio_seek_cb)(void *opaque, fk_i64 offset, int whence);
 void *fk_avio_alloc(int buffer_size, int write_flag, void *opaque,
                     fk_avio_read_cb read_cb, fk_avio_write_cb write_cb,
                     fk_avio_seek_cb seek_cb);
-void fk_avio_free(void *avio);
+int fk_avio_free(void *avio);
 void fk_avio_flush(void *avio);
 void *fk_avio_get_opaque(void *avio);
 
@@ -410,7 +410,8 @@ int fk_swr_convert_frame(void *ctx, void *out, void *in);
 int fk_swr_get_out_samples(void *ctx, int in_samples);
 fk_i64 fk_swr_get_delay(void *ctx, fk_i64 base);
 int fk_swr_set_compensation(void *ctx, int sample_delta, int compensation_distance);
-int fk_swr_set_channel_mapping(void *ctx, const uint8_t *map_bytes, int count);
+int fk_swr_set_channel_mapping(void *ctx, const uint8_t *map_bytes,
+                               int map_bytes_size, int count);
 int fk_swr_drop_output(void *ctx, int count);
 int fk_swr_inject_silence(void *ctx, int count);
 fk_i64 fk_swr_next_pts(void *ctx, fk_i64 pts);

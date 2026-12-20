@@ -28,7 +28,10 @@ public fun interface AvioReadCallback {
 
 /** Writes bytes from [buffer] to a custom AVIO sink. */
 public fun interface AvioWriteCallback {
-    /** Returns the number of bytes consumed, or a negative `AVERROR`. */
+    /**
+     * Must write the complete [buffer] and return `buffer.size`, or return a
+     * negative `AVERROR`. Partial returns are treated as `AVERROR(EIO)`.
+     */
     public fun write(buffer: ByteArray): Int
 }
 
@@ -66,6 +69,10 @@ public object AvioFlag {
  * [AvFormatContext.createOutput] to read or write a container without a
  * filesystem path. The format context owns no reference to this object:
  * close the format context before closing the [AvioContext].
+ *
+ * Do not close this context from inside one of its callbacks (`close()` then
+ * throws [IllegalStateException]) or concurrently while another thread is
+ * using it through FFmpeg.
  */
 public class AvioContext private constructor(
     handle: Long,
@@ -103,7 +110,9 @@ public class AvioContext private constructor(
 
     public fun size(): Long {
         check(handle != 0L) { "AvioContext is closed" }
-        return FFmpegNative.avioSize(handle)
+        val result = FFmpegNative.avioSize(handle)
+        if (result < 0) throw AvException("avio_size failed", result.toInt())
+        return result
     }
 
     public fun feof(): Boolean {

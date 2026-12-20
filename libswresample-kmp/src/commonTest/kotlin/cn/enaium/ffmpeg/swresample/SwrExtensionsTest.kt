@@ -14,6 +14,7 @@ import cn.enaium.ffmpeg.avutil.AvFrame
 import cn.enaium.ffmpeg.avutil.AvSampleFormat
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class SwrExtensionsTest {
@@ -43,6 +44,53 @@ class SwrExtensionsTest {
                         }
                     }
                     assertTrue(resampler.delay(48_000) >= 0)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun channelMappingBeforeInit() {
+        AvChannelLayout.default(2).use { inputLayout ->
+            AvChannelLayout.default(2).use { outputLayout ->
+                SwrContext.create(
+                    inputLayout = inputLayout,
+                    inputFormat = AvSampleFormat.S16,
+                    inputSampleRate = 48_000,
+                    outputLayout = outputLayout,
+                    outputFormat = AvSampleFormat.S16,
+                    outputSampleRate = 48_000,
+                    initialize = false,
+                ).use { resampler ->
+                    assertFalse(resampler.isInitialized)
+                    resampler.setChannelMapping(intArrayOf(0, 1))
+                    resampler.init()
+                    assertTrue(resampler.isInitialized)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun planarTenChannelRawConversion() {
+        AvChannelLayout.default(10).use { inputLayout ->
+            AvChannelLayout.default(10).use { outputLayout ->
+                SwrContext.create(
+                    inputLayout = inputLayout,
+                    inputFormat = AvSampleFormat.S16,
+                    inputSampleRate = 48_000,
+                    outputLayout = outputLayout,
+                    outputFormat = AvSampleFormat.S16P,
+                    outputSampleRate = 48_000,
+                ).use { resampler ->
+                    AvFrame.audio(48_000, AvSampleFormat.S16, 64, 10).use { input ->
+                        input.writePlane(0, ByteArray(input.planeSize(0)))
+                        AvFrame.audio(48_000, AvSampleFormat.S16P, 64, 10).use { output ->
+                            assertTrue(output.planeSize(9) > 0)
+                            assertEquals(output.planeSize(9), output.copyPlane(9).size)
+                            assertEquals(64, resampler.convertRaw(output, input))
+                        }
+                    }
                 }
             }
         }

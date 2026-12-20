@@ -34,6 +34,7 @@ public typealias AvPacket = cn.enaium.ffmpeg.avcodec.AvPacket
 public typealias AvBitstreamFilter = cn.enaium.ffmpeg.avcodec.AvBitstreamFilter
 public typealias AvBSFContext = cn.enaium.ffmpeg.avcodec.AvBSFContext
 public typealias AvCodecParser = cn.enaium.ffmpeg.avcodec.AvCodecParser
+public typealias AvParserResult = cn.enaium.ffmpeg.avcodec.AvParserResult
 public typealias AvCodecId = cn.enaium.ffmpeg.avcodec.AvCodecId
 public typealias AvMediaType = cn.enaium.ffmpeg.avcodec.AvMediaType
 public typealias AvPacketFlag = cn.enaium.ffmpeg.avcodec.AvPacketFlag
@@ -51,6 +52,7 @@ public typealias AvioSeekCallback = cn.enaium.ffmpeg.avformat.AvioSeekCallback
 public typealias AvioSeekWhence = cn.enaium.ffmpeg.avformat.AvioSeekWhence
 public typealias AvioFlag = cn.enaium.ffmpeg.avformat.AvioFlag
 
+public typealias AvFilter = cn.enaium.ffmpeg.avfilter.AvFilter
 public typealias AvFilterGraph = cn.enaium.ffmpeg.avfilter.AvFilterGraph
 public typealias AvFilterContext = cn.enaium.ffmpeg.avfilter.AvFilterContext
 public typealias AvFilterInfo = cn.enaium.ffmpeg.avfilter.AvFilterInfo

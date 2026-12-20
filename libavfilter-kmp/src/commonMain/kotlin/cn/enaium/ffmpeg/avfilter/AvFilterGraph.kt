@@ -144,6 +144,7 @@ public class AvFilterGraph private constructor(handle: Long) : AutoCloseable {
     /** Returns an existing filter instance by instance name. */
     public fun getFilter(name: String): AvFilterContext? =
         FFmpegNative.graphGetFilter(handle, name).takeIf { it != 0L }
+            ?.also { names[it] = name }
             ?.let { AvFilterContext(it, this) }
 
     public fun dump(): String = FFmpegNative.graphDump(handle).orEmpty()
@@ -200,6 +201,7 @@ public class AvFilterGraph private constructor(handle: Long) : AutoCloseable {
 
     /** Pulls exactly [samples] audio samples when available. */
     public fun getSamples(sink: AvFilterContext, samples: Int): AvFrame? {
+        require(samples > 0) { "samples must be positive" }
         val frame = AvFrame.create()
         val result = FFmpegNative.buffersinkGetSamples(sink.handle, frame.handle, samples)
         if (result == AvError.EAGAIN || result == AvError.EOF) {
@@ -268,7 +270,13 @@ public class AvFilterGraph private constructor(handle: Long) : AutoCloseable {
     }
 }
 
-/** An opaque `AVFilterGraphSegment` from [AvFilterGraph.createSegment]. */
+/**
+ * An opaque `AVFilterGraphSegment` from [AvFilterGraph.createSegment].
+ *
+ * [link] and [apply] release FFmpeg's open `AVFilterInOut` pad lists; the
+ * segment must therefore be self-contained (or filters can be retrieved with
+ * [AvFilterGraph.getFilter] and linked manually via [AvFilterGraph.link]).
+ */
 public class AvFilterGraphSegment internal constructor(handle: Long) : AutoCloseable {
     public var handle: Long = handle
         private set

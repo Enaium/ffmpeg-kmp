@@ -293,6 +293,19 @@ until Maven Central propagation is verified.
   `AvCodecContext.receivePacket`.
 - Passing `null` to `setMetadata` deletes the dictionary entry on all targets.
 - `SwrContext.create` frees the native context if `swr_init` fails.
+- `fk_swr_*` handles wrap `SwrContext` together with the channel-mapping array
+  retained by `swr_set_channel_mapping`; `fk_swr_free` releases both. The map
+  length is validated against the `ichl` option and channel indexes are range
+  checked.
+- `fk_parser_parse` copies parser output before freeing the padded input copy
+  (some parsers return pointers into the input) and reports both output size
+  and consumed input bytes; `AvCodecParser.parse` returns `AvParserResult`.
+- Custom AVIO ops carry a magic tag and atomic active-callback count.
+  `fk_avio_free` flushes buffered output, rejects non-custom handles, and
+  refuses to free while a callback is active; `AvioContext.close()` throws
+  `IllegalStateException` instead of freeing inside a callback.
+- Kotlin/Native AVIO callbacks use `StableRef` rather than a global id map,
+  and wrap the entire callback body so Kotlin exceptions cannot cross C.
 
 - Use the narrowest Gradle task for the change (module tests, native link task,
   or browser distribution) rather than always running the full CI matrix.

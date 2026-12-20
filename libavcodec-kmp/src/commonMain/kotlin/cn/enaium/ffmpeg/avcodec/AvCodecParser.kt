@@ -13,26 +13,41 @@ import cn.enaium.ffmpeg.avutil.AvError
 import cn.enaium.ffmpeg.avutil.AvException
 import cn.enaium.ffmpeg.native.FFmpegNative
 
+/** One `av_parser_parse2` call: parsed bytes plus input bytes consumed. */
+public data class AvParserResult(
+    public val data: ByteArray,
+    public val consumed: Int,
+)
+
 /** An `AVCodecParserContext`. */
 public class AvCodecParser private constructor(handle: Long) : AutoCloseable {
     public var handle: Long = handle
         private set
 
     /**
-     * Feeds [data] to `av_parser_parse2` and returns the parsed packet bytes.
+     * Feeds [data] to `av_parser_parse2` and returns the parsed bytes together
+     * with [AvParserResult.consumed], the number of input bytes consumed.
+     * Advance through multi-frame chunks by feeding the unconsumed suffix again.
      * [context] supplies codec parameters (including `codecId` and `extradata`).
      * Pass an empty array to flush buffered data.
+     *
+     * [outputCapacity] must be large enough for one parsed packet (including
+     * frames buffered from earlier calls). Passing too small a capacity fails
+     * with `ENOSPC` after the parser has advanced, so recreate the parser if
+     * that happens.
      */
     public fun parse(
         data: ByteArray,
         context: AvCodecContext,
-        outputCapacity: Int = maxOf(data.size + 64, 64),
-    ): ByteArray {
+        outputCapacity: Int = maxOf(data.size + 4096, 64 * 1024),
+    ): AvParserResult {
         if (outputCapacity <= 0) throw IllegalArgumentException("outputCapacity must be positive")
         val out = ByteArray(outputCapacity)
-        val result = FFmpegNative.parserParse(handle, context.handle, data, out)
+        val consumed = IntArray(1)
+        val result = FFmpegNative.parserParse(handle, context.handle, data, out, consumed)
         AvError.check(result, "av_parser_parse2")
-        return if (result == out.size) out else out.copyOf(result)
+        val parsed = if (result == out.size) out else out.copyOf(result)
+        return AvParserResult(parsed, consumed[0])
     }
 
     override fun close() {

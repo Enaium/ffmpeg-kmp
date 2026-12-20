@@ -22,7 +22,10 @@ public fun interface AvioReadHandler {
 }
 
 public fun interface AvioWriteHandler {
-    /** Receives bytes to write and returns the number consumed, or a negative error. */
+    /**
+     * Receives bytes to write. Must return `buffer.size`, or a negative error;
+     * partial returns are treated as I/O errors.
+     */
     public fun write(buffer: ByteArray): Int
 }
 

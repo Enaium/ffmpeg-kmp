@@ -74,6 +74,7 @@ static int fk_jni_avio_read(void *opaque, uint8_t *buf, int buf_size) {
     if (!env) return fk_error_eio();
     jbyteArray array = (*env)->NewByteArray(env, buf_size);
     if (!array) {
+        (*env)->ExceptionClear(env);
         if (attached) (*state->vm)->DetachCurrentThread(state->vm);
         return fk_error_eio();
     }
@@ -102,14 +103,21 @@ static int fk_jni_avio_write(void *opaque, const uint8_t *buf, int buf_size) {
     if (!env) return fk_error_eio();
     jbyteArray array = (*env)->NewByteArray(env, buf_size);
     if (!array) {
+        (*env)->ExceptionClear(env);
         if (attached) (*state->vm)->DetachCurrentThread(state->vm);
         return fk_error_eio();
     }
     (*env)->SetByteArrayRegion(env, array, 0, buf_size, (const jbyte *)buf);
-    int result = (int)(*env)->CallIntMethod(env, state->write, state->write_method, array);
+    int result;
     if ((*env)->ExceptionCheck(env)) {
         (*env)->ExceptionClear(env);
         result = fk_error_eio();
+    } else {
+        result = (int)(*env)->CallIntMethod(env, state->write, state->write_method, array);
+        if ((*env)->ExceptionCheck(env)) {
+            (*env)->ExceptionClear(env);
+            result = fk_error_eio();
+        }
     }
     (*env)->DeleteLocalRef(env, array);
     if (attached) (*state->vm)->DetachCurrentThread(state->vm);
@@ -516,10 +524,10 @@ JNIEXPORT jint JNICALL JNI_FN(frameCopyPlane)(JNIEnv *env, jobject self, jlong f
     (void)self;
     if (!out) return fk_error_eagain();
     jsize size = (*env)->GetArrayLength(env, out);
-    jbyte *bytes = (*env)->GetByteArrayElements(env, out, NULL);
-    if (!bytes && size > 0) return fk_error_eagain();
+    jbyte *bytes = size > 0 ? (*env)->GetByteArrayElements(env, out, NULL) : NULL;
+    if (size > 0 && !bytes) return fk_error_eagain();
     int result = fk_frame_copy_plane(from_handle(frame), plane, (uint8_t *)bytes, size);
-    (*env)->ReleaseByteArrayElements(env, out, bytes, 0);
+    if (bytes) (*env)->ReleaseByteArrayElements(env, out, bytes, 0);
     return result;
 }
 
@@ -528,10 +536,10 @@ JNIEXPORT jint JNICALL JNI_FN(frameWritePlane)(JNIEnv *env, jobject self, jlong 
     (void)self;
     if (!data) return fk_error_eagain();
     jsize size = (*env)->GetArrayLength(env, data);
-    jbyte *bytes = (*env)->GetByteArrayElements(env, data, NULL);
-    if (!bytes && size > 0) return fk_error_eagain();
+    jbyte *bytes = size > 0 ? (*env)->GetByteArrayElements(env, data, NULL) : NULL;
+    if (size > 0 && !bytes) return fk_error_eagain();
     int result = fk_frame_write_plane(from_handle(frame), plane, (const uint8_t *)bytes, size);
-    (*env)->ReleaseByteArrayElements(env, data, bytes, JNI_ABORT);
+    if (bytes) (*env)->ReleaseByteArrayElements(env, data, bytes, JNI_ABORT);
     return result;
 }
 
@@ -582,10 +590,10 @@ JNIEXPORT jint JNICALL JNI_FN(bufferCopyData)(JNIEnv *env, jobject self, jlong r
     (void)self;
     if (!out) return fk_error_eagain();
     jsize size = (*env)->GetArrayLength(env, out);
-    jbyte *bytes = (*env)->GetByteArrayElements(env, out, NULL);
-    if (!bytes && size > 0) return fk_error_eagain();
+    jbyte *bytes = size > 0 ? (*env)->GetByteArrayElements(env, out, NULL) : NULL;
+    if (size > 0 && !bytes) return fk_error_eagain();
     int result = fk_buffer_copy_data(from_handle(ref), (uint8_t *)bytes, size);
-    (*env)->ReleaseByteArrayElements(env, out, bytes, 0);
+    if (bytes) (*env)->ReleaseByteArrayElements(env, out, bytes, 0);
     return result;
 }
 
@@ -594,10 +602,10 @@ JNIEXPORT jint JNICALL JNI_FN(bufferWriteData)(JNIEnv *env, jobject self, jlong 
     (void)self;
     if (!data) return fk_error_eagain();
     jsize size = (*env)->GetArrayLength(env, data);
-    jbyte *bytes = (*env)->GetByteArrayElements(env, data, NULL);
-    if (!bytes && size > 0) return fk_error_eagain();
+    jbyte *bytes = size > 0 ? (*env)->GetByteArrayElements(env, data, NULL) : NULL;
+    if (size > 0 && !bytes) return fk_error_eagain();
     int result = fk_buffer_write_data(from_handle(ref), (const uint8_t *)bytes, size);
-    (*env)->ReleaseByteArrayElements(env, data, bytes, JNI_ABORT);
+    if (bytes) (*env)->ReleaseByteArrayElements(env, data, bytes, JNI_ABORT);
     return result;
 }
 
@@ -865,10 +873,10 @@ JNIEXPORT jint JNICALL JNI_FN(avctxCopyExtradata)(JNIEnv *env, jobject self, jlo
     (void)self;
     if (!out) return fk_error_eagain();
     jsize size = (*env)->GetArrayLength(env, out);
-    jbyte *bytes = (*env)->GetByteArrayElements(env, out, NULL);
-    if (!bytes && size > 0) return fk_error_eagain();
+    jbyte *bytes = size > 0 ? (*env)->GetByteArrayElements(env, out, NULL) : NULL;
+    if (size > 0 && !bytes) return fk_error_eagain();
     int result = fk_avctx_copy_extradata(from_handle(ctx), (uint8_t *)bytes, size);
-    (*env)->ReleaseByteArrayElements(env, out, bytes, 0);
+    if (bytes) (*env)->ReleaseByteArrayElements(env, out, bytes, 0);
     return result;
 }
 
@@ -1019,10 +1027,10 @@ JNIEXPORT jint JNICALL JNI_FN(packetSetData)(JNIEnv *env, jobject self, jlong pa
     (void)self;
     if (!data) return fk_packet_set_data(from_handle(packet), NULL, 0);
     jsize size = (*env)->GetArrayLength(env, data);
-    jbyte *bytes = (*env)->GetByteArrayElements(env, data, NULL);
-    if (!bytes && size > 0) return fk_error_eagain();
+    jbyte *bytes = size > 0 ? (*env)->GetByteArrayElements(env, data, NULL) : NULL;
+    if (size > 0 && !bytes) return fk_error_eagain();
     int result = fk_packet_set_data(from_handle(packet), (const uint8_t *)bytes, size);
-    (*env)->ReleaseByteArrayElements(env, data, bytes, JNI_ABORT);
+    if (bytes) (*env)->ReleaseByteArrayElements(env, data, bytes, JNI_ABORT);
     return result;
 }
 
@@ -1037,10 +1045,10 @@ JNIEXPORT jint JNICALL JNI_FN(packetCopyData)(JNIEnv *env, jobject self, jlong p
     (void)self;
     if (!out) return fk_error_eagain();
     jsize size = (*env)->GetArrayLength(env, out);
-    jbyte *bytes = (*env)->GetByteArrayElements(env, out, NULL);
-    if (!bytes && size > 0) return fk_error_eagain();
+    jbyte *bytes = size > 0 ? (*env)->GetByteArrayElements(env, out, NULL) : NULL;
+    if (size > 0 && !bytes) return fk_error_eagain();
     int result = fk_packet_copy_data(from_handle(packet), (uint8_t *)bytes, size);
-    (*env)->ReleaseByteArrayElements(env, out, bytes, 0);
+    if (bytes) (*env)->ReleaseByteArrayElements(env, out, bytes, 0);
     return result;
 }
 
@@ -1107,10 +1115,10 @@ JNIEXPORT jint JNICALL JNI_FN(packetSetSideData)(JNIEnv *env, jobject self, jlon
     (void)self;
     if (!data) return fk_packet_set_side_data(from_handle(packet), type, NULL, 0);
     jsize size = (*env)->GetArrayLength(env, data);
-    jbyte *bytes = (*env)->GetByteArrayElements(env, data, NULL);
-    if (!bytes && size > 0) return fk_error_eagain();
+    jbyte *bytes = size > 0 ? (*env)->GetByteArrayElements(env, data, NULL) : NULL;
+    if (size > 0 && !bytes) return fk_error_eagain();
     int result = fk_packet_set_side_data(from_handle(packet), type, (const uint8_t *)bytes, size);
-    (*env)->ReleaseByteArrayElements(env, data, bytes, JNI_ABORT);
+    if (bytes) (*env)->ReleaseByteArrayElements(env, data, bytes, JNI_ABORT);
     return result;
 }
 
@@ -1126,10 +1134,10 @@ JNIEXPORT jint JNICALL JNI_FN(packetCopySideData)(JNIEnv *env, jobject self, jlo
     (void)self;
     if (!out) return fk_error_eagain();
     jsize size = (*env)->GetArrayLength(env, out);
-    jbyte *bytes = (*env)->GetByteArrayElements(env, out, NULL);
-    if (!bytes && size > 0) return fk_error_eagain();
+    jbyte *bytes = size > 0 ? (*env)->GetByteArrayElements(env, out, NULL) : NULL;
+    if (size > 0 && !bytes) return fk_error_eagain();
     int result = fk_packet_copy_side_data(from_handle(packet), type, (uint8_t *)bytes, size);
-    (*env)->ReleaseByteArrayElements(env, out, bytes, 0);
+    if (bytes) (*env)->ReleaseByteArrayElements(env, out, bytes, 0);
     return result;
 }
 
@@ -1234,7 +1242,7 @@ JNIEXPORT void JNICALL JNI_FN(parserClose)(JNIEnv *env, jobject self, jlong pars
 }
 
 JNIEXPORT jint JNICALL JNI_FN(parserParse)(JNIEnv *env, jobject self, jlong parser, jlong avctx,
-                                            jbyteArray data, jbyteArray out) {
+                                            jbyteArray data, jbyteArray out, jintArray consumed) {
     (void)self;
     if (!out) return fk_error_eagain();
     jsize data_size = data ? (*env)->GetArrayLength(env, data) : 0;
@@ -1247,15 +1255,20 @@ JNIEXPORT jint JNICALL JNI_FN(parserParse)(JNIEnv *env, jobject self, jlong pars
         if (data_bytes) (*env)->ReleaseByteArrayElements(env, data, data_bytes, JNI_ABORT);
         return fk_error_eagain();
     }
+    int consumed_value = 0;
     int result = fk_parser_parse(
         from_handle(parser),
         from_handle(avctx),
         (const uint8_t *)data_bytes,
         (int)data_size,
         (uint8_t *)out_bytes,
-        (int)out_size);
+        (int)out_size,
+        &consumed_value);
     if (out_bytes) (*env)->ReleaseByteArrayElements(env, out, out_bytes, 0);
     if (data_bytes) (*env)->ReleaseByteArrayElements(env, data, data_bytes, JNI_ABORT);
+    if (consumed) {
+        (*env)->SetIntArrayRegion(env, consumed, 0, 1, &consumed_value);
+    }
     return result;
 }
 
@@ -1358,10 +1371,10 @@ JNIEXPORT jint JNICALL JNI_FN(codecparCopyExtradata)(JNIEnv *env, jobject self, 
     (void)self;
     if (!out) return fk_error_eagain();
     jsize size = (*env)->GetArrayLength(env, out);
-    jbyte *bytes = (*env)->GetByteArrayElements(env, out, NULL);
-    if (!bytes && size > 0) return fk_error_eagain();
+    jbyte *bytes = size > 0 ? (*env)->GetByteArrayElements(env, out, NULL) : NULL;
+    if (size > 0 && !bytes) return fk_error_eagain();
     int result = fk_codecpar_copy_extradata(from_handle(par), (uint8_t *)bytes, size);
-    (*env)->ReleaseByteArrayElements(env, out, bytes, 0);
+    if (bytes) (*env)->ReleaseByteArrayElements(env, out, bytes, 0);
     return result;
 }
 
@@ -1612,7 +1625,16 @@ JNIEXPORT void JNICALL JNI_FN(avioFree)(JNIEnv *env, jobject self, jlong avio) {
     void *handle = from_handle(avio);
     if (!handle) return;
     fk_avio_jni *state = (fk_avio_jni *)fk_avio_get_opaque(handle);
-    fk_avio_free(handle);
+    int result = fk_avio_free(handle);
+    if (result < 0) {
+        jclass cls = (*env)->FindClass(env, "java/lang/IllegalStateException");
+        if (cls) {
+            const char *message = fk_error_string(result);
+            (*env)->ThrowNew(env, cls, message ? message : "avio_free failed");
+            (*env)->DeleteLocalRef(env, cls);
+        }
+        return;
+    }
     fk_jni_release_avio(env, state);
 }
 
@@ -1644,10 +1666,10 @@ JNIEXPORT jint JNICALL JNI_FN(avioRead)(JNIEnv *env, jobject self, jlong avio,
     (void)self;
     if (!out) return fk_error_eagain();
     jsize size = (*env)->GetArrayLength(env, out);
-    jbyte *bytes = (*env)->GetByteArrayElements(env, out, NULL);
-    if (!bytes && size > 0) return fk_error_eagain();
+    jbyte *bytes = size > 0 ? (*env)->GetByteArrayElements(env, out, NULL) : NULL;
+    if (size > 0 && !bytes) return fk_error_eagain();
     int result = fk_avio_read(from_handle(avio), (uint8_t *)bytes, size);
-    (*env)->ReleaseByteArrayElements(env, out, bytes, 0);
+    if (bytes) (*env)->ReleaseByteArrayElements(env, out, bytes, 0);
     return result;
 }
 
@@ -1656,10 +1678,10 @@ JNIEXPORT jint JNICALL JNI_FN(avioWrite)(JNIEnv *env, jobject self, jlong avio,
     (void)self;
     if (!data) return fk_error_eagain();
     jsize size = (*env)->GetArrayLength(env, data);
-    jbyte *bytes = (*env)->GetByteArrayElements(env, data, NULL);
-    if (!bytes && size > 0) return fk_error_eagain();
+    jbyte *bytes = size > 0 ? (*env)->GetByteArrayElements(env, data, NULL) : NULL;
+    if (size > 0 && !bytes) return fk_error_eagain();
     int result = fk_avio_write(from_handle(avio), (const uint8_t *)bytes, size);
-    (*env)->ReleaseByteArrayElements(env, data, bytes, JNI_ABORT);
+    if (bytes) (*env)->ReleaseByteArrayElements(env, data, bytes, JNI_ABORT);
     return result;
 }
 
@@ -1717,10 +1739,10 @@ JNIEXPORT jint JNICALL JNI_FN(avioDynBufCopy)(JNIEnv *env, jobject self, jlong b
     (void)self;
     if (!out) return fk_error_eagain();
     jsize size = (*env)->GetArrayLength(env, out);
-    jbyte *bytes = (*env)->GetByteArrayElements(env, out, NULL);
-    if (!bytes && size > 0) return fk_error_eagain();
+    jbyte *bytes = size > 0 ? (*env)->GetByteArrayElements(env, out, NULL) : NULL;
+    if (size > 0 && !bytes) return fk_error_eagain();
     int result = fk_avio_dyn_buf_copy(from_handle(buf), (uint8_t *)bytes, size);
-    (*env)->ReleaseByteArrayElements(env, out, bytes, 0);
+    if (bytes) (*env)->ReleaseByteArrayElements(env, out, bytes, 0);
     return result;
 }
 
@@ -2222,11 +2244,10 @@ JNIEXPORT jint JNICALL JNI_FN(swsGetColorspace)(JNIEnv *env, jobject self, jlong
     (void)self;
     if (!out) return fk_error_eagain();
     jsize size = (*env)->GetArrayLength(env, out);
-    if (size < 20) return fk_error_eagain();
-    jbyte *bytes = (*env)->GetByteArrayElements(env, out, NULL);
-    if (!bytes) return fk_error_eagain();
+    jbyte *bytes = size > 0 ? (*env)->GetByteArrayElements(env, out, NULL) : NULL;
+    if (size > 0 && !bytes) return fk_error_eagain();
     int result = fk_sws_get_colorspace(from_handle(ctx), (uint8_t *)bytes, size);
-    (*env)->ReleaseByteArrayElements(env, out, bytes, 0);
+    if (bytes) (*env)->ReleaseByteArrayElements(env, out, bytes, 0);
     return result;
 }
 
@@ -2326,10 +2347,11 @@ JNIEXPORT jint JNICALL JNI_FN(swrSetChannelMapping)(JNIEnv *env, jobject self, j
     (void)self;
     if (!map) return fk_error_eagain();
     jsize size = (*env)->GetArrayLength(env, map);
-    jbyte *bytes = (*env)->GetByteArrayElements(env, map, NULL);
-    if (!bytes && size > 0) return fk_error_eagain();
-    int result = fk_swr_set_channel_mapping(from_handle(ctx), (const uint8_t *)bytes, count);
-    (*env)->ReleaseByteArrayElements(env, map, bytes, JNI_ABORT);
+    jbyte *bytes = size > 0 ? (*env)->GetByteArrayElements(env, map, NULL) : NULL;
+    if (size > 0 && !bytes) return fk_error_eagain();
+    int result = fk_swr_set_channel_mapping(
+        from_handle(ctx), (const uint8_t *)bytes, (int)size, count);
+    if (bytes) (*env)->ReleaseByteArrayElements(env, map, bytes, JNI_ABORT);
     return result;
 }
 

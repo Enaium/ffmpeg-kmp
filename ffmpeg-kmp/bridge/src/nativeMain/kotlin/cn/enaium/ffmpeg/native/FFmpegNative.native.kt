@@ -18,7 +18,9 @@ import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.get
 import kotlinx.cinterop.set
 import kotlinx.cinterop.IntVar
+import kotlinx.cinterop.StableRef
 import kotlinx.cinterop.UByteVar
+import kotlinx.cinterop.asStableRef
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.interpretCPointer
@@ -54,34 +56,31 @@ private class NativeAvioState(
     val seek: AvioSeekHandler?,
 )
 
-private val nativeAvioStates = mutableMapOf<Long, NativeAvioState>()
-private var nativeAvioNextId = 1L
-
-private fun Long.asCallbackPointer(): CPointer<out CPointed>? =
-    if (this == 0L) null else interpretCPointer<COpaque>(nativeNullPtr.plus(this))
-
-private fun CPointer<out CPointed>?.callbackId(): Long = this?.rawValue?.toLong() ?: 0L
+private fun nativeAvioState(opaque: CPointer<out CPointed>?): NativeAvioState? =
+    opaque?.asStableRef<NativeAvioState>()?.get()
 
 private fun nativeAvioRead(opaque: CPointer<out CPointed>?, buf: CPointer<UByteVar>?, size: Int): Int {
-    if (buf == null || size < 0) return fk_error_eio()
-    val handler = nativeAvioStates[opaque.callbackId()]?.read ?: return fk_error_eio()
-    val data = ByteArray(size)
-    val result = try {
-        handler.read(data)
+    return try {
+        if (size < 0 || (size > 0 && buf == null)) return fk_error_eio()
+        if (size == 0) return 0
+        val handler = nativeAvioState(opaque)?.read ?: return fk_error_eio()
+        val data = ByteArray(size)
+        val result = handler.read(data)
+        if (result <= 0) return result
+        val count = minOf(result, size)
+        for (i in 0 until count) buf!![i] = data[i].toUByte()
+        count
     } catch (_: Throwable) {
-        return fk_error_eio()
+        fk_error_eio()
     }
-    if (result <= 0) return result
-    val count = minOf(result, size)
-    for (i in 0 until count) buf[i] = data[i].toUByte()
-    return count
 }
 
 private fun nativeAvioWrite(opaque: CPointer<out CPointed>?, buf: CPointer<UByteVar>?, size: Int): Int {
-    if (buf == null || size < 0) return fk_error_eio()
-    val handler = nativeAvioStates[opaque.callbackId()]?.write ?: return fk_error_eio()
-    val data = ByteArray(size) { buf[it].toByte() }
     return try {
+        if (size < 0 || (size > 0 && buf == null)) return fk_error_eio()
+        if (size == 0) return 0
+        val handler = nativeAvioState(opaque)?.write ?: return fk_error_eio()
+        val data = ByteArray(size) { buf!![it].toByte() }
         handler.write(data)
     } catch (_: Throwable) {
         fk_error_eio()
@@ -89,8 +88,8 @@ private fun nativeAvioWrite(opaque: CPointer<out CPointed>?, buf: CPointer<UByte
 }
 
 private fun nativeAvioSeek(opaque: CPointer<out CPointed>?, offset: Long, whence: Int): Long {
-    val handler = nativeAvioStates[opaque.callbackId()]?.seek ?: return fk_error_eio().toLong()
     return try {
+        val handler = nativeAvioState(opaque)?.seek ?: return fk_error_eio().toLong()
         handler.seek(offset, whence)
     } catch (_: Throwable) {
         fk_error_eio().toLong()
@@ -481,16 +480,38 @@ public actual object FFmpegNative {
         avctx: Long,
         data: ByteArray,
         out: ByteArray,
-    ): Int = if (data.isEmpty()) {
-        out.withPinnedBytes { outPtr, outSize ->
-            fk_parser_parse(parser.asPointer(), avctx.asPointer(), null, 0, outPtr, outSize)
-        }
-    } else {
-        data.withPinnedBytes { inPtr, inSize ->
+        consumed: IntArray,
+    ): Int = memScoped {
+        val consumedPtr = alloc<IntVar>()
+        val result = if (data.isEmpty()) {
             out.withPinnedBytes { outPtr, outSize ->
-                fk_parser_parse(parser.asPointer(), avctx.asPointer(), inPtr, inSize, outPtr, outSize)
+                fk_parser_parse(
+                    parser.asPointer(),
+                    avctx.asPointer(),
+                    null,
+                    0,
+                    outPtr,
+                    outSize,
+                    consumedPtr.ptr,
+                )
+            }
+        } else {
+            data.withPinnedBytes { inPtr, inSize ->
+                out.withPinnedBytes { outPtr, outSize ->
+                    fk_parser_parse(
+                        parser.asPointer(),
+                        avctx.asPointer(),
+                        inPtr,
+                        inSize,
+                        outPtr,
+                        outSize,
+                        consumedPtr.ptr,
+                    )
+                }
             }
         }
+        if (consumed.isNotEmpty()) consumed[0] = consumedPtr.value
+        result
     }
 
     public actual fun codecparAlloc(): Long = fk_codecpar_alloc().asHandle()
@@ -642,25 +663,30 @@ public actual object FFmpegNative {
         write: AvioWriteHandler?,
         seek: AvioSeekHandler?,
     ): Long {
-        val id = nativeAvioNextId++
-        nativeAvioStates[id] = NativeAvioState(read, write, seek)
+        val state = StableRef.create(NativeAvioState(read, write, seek))
         val handle = fk_avio_alloc(
             bufferSize,
             if (writeFlag) 1 else 0,
-            id.asCallbackPointer(),
+            state.asCPointer(),
             if (read != null) staticCFunction(::nativeAvioRead) else null,
             if (write != null) staticCFunction(::nativeAvioWrite) else null,
             if (seek != null) staticCFunction(::nativeAvioSeek) else null,
         ).asHandle()
-        if (handle == 0L) nativeAvioStates.remove(id)
+        if (handle == 0L) state.dispose()
         return handle
     }
 
     public actual fun avioFree(avio: Long): Unit {
         if (avio == 0L) return
-        val opaque = fk_avio_get_opaque(avio.asPointer()).asHandle()
-        fk_avio_free(avio.asPointer())
-        if (opaque != 0L) nativeAvioStates.remove(opaque)
+        val pointer = avio.asPointer()
+        val opaque = fk_avio_get_opaque(pointer)
+        val result = fk_avio_free(pointer)
+        if (result < 0) {
+            throw IllegalStateException(
+                "avio_free failed: ${fk_error_string(result)?.toKString().orEmpty()}",
+            )
+        }
+        opaque?.asStableRef<NativeAvioState>()?.dispose()
     }
 
     public actual fun avioFlush(avio: Long): Unit = fk_avio_flush(avio.asPointer())
@@ -984,8 +1010,8 @@ public actual object FFmpegNative {
         fk_swr_set_compensation(ctx.asPointer(), sampleDelta, compensationDistance)
 
     public actual fun swrSetChannelMapping(ctx: Long, map: ByteArray, count: Int): Int =
-        map.withPinnedBytes { bytes, _ ->
-            fk_swr_set_channel_mapping(ctx.asPointer(), bytes, count)
+        map.withPinnedBytes { bytes, size ->
+            fk_swr_set_channel_mapping(ctx.asPointer(), bytes, size, count)
         }
 
     public actual fun swrDropOutput(ctx: Long, count: Int): Int =

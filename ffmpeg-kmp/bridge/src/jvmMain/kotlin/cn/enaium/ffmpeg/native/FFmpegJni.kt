@@ -201,7 +201,13 @@ internal object FFmpegJni {
 
     external fun parserInit(codecId: Int): Long
     external fun parserClose(parser: Long)
-    external fun parserParse(parser: Long, avctx: Long, data: ByteArray, out: ByteArray): Int
+    external fun parserParse(
+        parser: Long,
+        avctx: Long,
+        data: ByteArray,
+        out: ByteArray,
+        consumed: IntArray,
+    ): Int
 
     external fun codecparAlloc(): Long
     external fun codecparFree(par: Long)

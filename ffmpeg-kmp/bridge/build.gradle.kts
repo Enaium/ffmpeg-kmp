@@ -82,9 +82,24 @@ val appleTargetSdks = linkedMapOf(
     "watchosSimulatorArm64" to "watchsimulator",
 )
 
+fun xcrun(vararg args: String): String? = try {
+    val process = ProcessBuilder(listOf("xcrun") + args).redirectErrorStream(true).start()
+    val output = process.inputStream.bufferedReader().use { it.readText() }.trim()
+    if (process.waitFor() == 0 && output.isNotEmpty()) output else null
+} catch (_: Exception) {
+    null
+}
+
+val appleSdkPaths: Map<String, String> by lazy {
+    appleTargetSdks.values.distinct().mapNotNull { sdk ->
+        xcrun("--sdk", sdk, "--show-sdk-path")?.let { sdk to it }
+    }.toMap()
+}
+
 fun canBuildNativeTarget(targetName: String): Boolean = when {
     hostOs.isMacOsX && targetName.startsWith("macos") -> true
-    hostOs.isMacOsX && targetName in appleTargetSdks -> true
+    hostOs.isMacOsX && targetName in appleTargetSdks ->
+        appleTargetSdks.getValue(targetName) in appleSdkPaths
     hostOs.isLinux && targetName == "linuxX64" ->
         System.getProperty("os.arch").lowercase() in listOf("amd64", "x86_64", "x64") ||
             hasExecutable("x86_64-linux-gnu-gcc")
@@ -167,14 +182,6 @@ val ffmpegTargets = buildList {
     )
 
     // iOS, tvOS and watchOS use the Darwin target with an Xcode SDK.
-    fun xcrun(vararg args: String): String? = try {
-        val process = ProcessBuilder(listOf("xcrun") + args).redirectErrorStream(true).start()
-        val output = process.inputStream.bufferedReader().use { it.readText() }.trim()
-        if (process.waitFor() == 0 && output.isNotEmpty()) output else null
-    } catch (_: Exception) {
-        null
-    }
-
     fun appleTarget(
         targetName: String,
         sdk: String,
@@ -184,7 +191,7 @@ val ffmpegTargets = buildList {
         cmakeArch: String,
         enableAvfoundation: Boolean,
     ): FFmpegTarget {
-        val sdkPath = xcrun("--sdk", sdk, "--show-sdk-path")
+        val sdkPath = appleSdkPaths[sdk]
         val clang = xcrun("--sdk", sdk, "--find", "clang") ?: "clang"
         val clangxx = xcrun("--sdk", sdk, "--find", "clang++") ?: "clang++"
         val targetFlags = "-target $triple -isysroot $sdkPath $minFlag"
