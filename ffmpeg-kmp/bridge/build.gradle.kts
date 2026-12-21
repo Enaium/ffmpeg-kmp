@@ -298,19 +298,18 @@ val ffmpegTargets = buildList {
             add("--cxx=aarch64-linux-gnu-g++")
         }
     }
-    val linuxArm64CmakeArgs =
-        if (System.getProperty("os.arch").lowercase() in listOf("aarch64", "arm64")) {
-            emptyList()
-        } else {
-            listOf(
-                "-DCMAKE_SYSTEM_NAME=Linux",
-                "-DCMAKE_SYSTEM_PROCESSOR=aarch64",
-                "-DCMAKE_C_COMPILER=${resolveTool("aarch64-linux-gnu-gcc")}",
-                "-DCMAKE_CXX_COMPILER=${resolveTool("aarch64-linux-gnu-g++")}",
-                "-DCMAKE_AR=${resolveTool("aarch64-linux-gnu-ar")}",
-                "-DCMAKE_RANLIB=${resolveTool("aarch64-linux-gnu-ranlib")}",
-            )
+    val linuxArm64CmakeArgs = buildList {
+        if (System.getProperty("os.arch").lowercase() !in listOf("aarch64", "arm64")) {
+            add("-DCMAKE_SYSTEM_NAME=Linux")
+            add("-DCMAKE_SYSTEM_PROCESSOR=aarch64")
+            add("-DCMAKE_C_COMPILER=${resolveTool("aarch64-linux-gnu-gcc")}")
+            add("-DCMAKE_CXX_COMPILER=${resolveTool("aarch64-linux-gnu-g++")}")
+            add("-DCMAKE_AR=${resolveTool("aarch64-linux-gnu-ar")}")
+            add("-DCMAKE_RANLIB=${resolveTool("aarch64-linux-gnu-ranlib")}")
         }
+        // Keep the C shim free of outlined atomic helpers, matching FFmpeg.
+        add("-DCMAKE_C_FLAGS=-mno-outline-atomics")
+    }
     add(
         FFmpegTarget(
             "linuxArm64",

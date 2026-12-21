@@ -61,16 +61,16 @@ val configureJniLibrary = tasks.register<Exec>("configureJniLibrary") {
         else -> "linux"
     }
     val nativeArm64 = System.getProperty("os.arch").lowercase() in listOf("aarch64", "arm64")
-    val crossArgs = if (nativeArm64) {
-        emptyList()
-    } else {
-        listOf(
-            "-DCMAKE_SYSTEM_NAME=Linux",
-            "-DCMAKE_SYSTEM_PROCESSOR=aarch64",
-            "-DCMAKE_C_COMPILER=aarch64-linux-gnu-gcc",
-            "-DCMAKE_AR=aarch64-linux-gnu-ar",
-            "-DCMAKE_RANLIB=aarch64-linux-gnu-ranlib",
-        )
+    val crossArgs = buildList {
+        if (!nativeArm64) {
+            add("-DCMAKE_SYSTEM_NAME=Linux")
+            add("-DCMAKE_SYSTEM_PROCESSOR=aarch64")
+            add("-DCMAKE_C_COMPILER=aarch64-linux-gnu-gcc")
+            add("-DCMAKE_AR=aarch64-linux-gnu-ar")
+            add("-DCMAKE_RANLIB=aarch64-linux-gnu-ranlib")
+        }
+        // The shim uses atomics for AVIO callback lifetime tracking.
+        add("-DCMAKE_C_FLAGS=-mno-outline-atomics")
     }
     commandLine(
         listOf(
