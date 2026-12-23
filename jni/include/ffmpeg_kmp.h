@@ -436,6 +436,160 @@ int fk_device_dev_to_app_control_message(void *ctx, int type, const uint8_t *dat
 const char *fk_avdevice_configuration(void);
 const char *fk_avdevice_license(void);
 
+/* ==================== P2: hash, encoding, file, hw contexts ==================== */
+
+void *fk_md5_alloc(void);
+void fk_md5_free(void *ctx);
+void fk_md5_init(void *ctx);
+void fk_md5_update(void *ctx, const uint8_t *data, int size);
+int fk_md5_final(void *ctx, uint8_t *out, int out_size);
+
+void *fk_sha_alloc(void);
+void fk_sha_free(void *ctx);
+int fk_sha_init(void *ctx, int bits);
+void fk_sha_update(void *ctx, const uint8_t *data, int size);
+int fk_sha_final(void *ctx, uint8_t *out, int out_size);
+
+void *fk_sha512_alloc(void);
+void fk_sha512_free(void *ctx);
+int fk_sha512_init(void *ctx, int bits);
+void fk_sha512_update(void *ctx, const uint8_t *data, int size);
+int fk_sha512_final(void *ctx, uint8_t *out, int out_size);
+
+void *fk_hmac_alloc(int type);
+void fk_hmac_free(void *ctx);
+void fk_hmac_init(void *ctx, const uint8_t *key, int key_size);
+void fk_hmac_update(void *ctx, const uint8_t *data, int size);
+int fk_hmac_final(void *ctx, uint8_t *out, int out_size);
+
+int fk_crc_calc(int id, int crc, const uint8_t *data, int size);
+int fk_crc_calc_custom(int le, int bits, int poly, int crc,
+                       const uint8_t *data, int size);
+int fk_adler32_update(int adler, const uint8_t *data, int size);
+int fk_base64_encode(const uint8_t *data, int size, uint8_t *out, int out_size);
+int fk_base64_decode(const char *in, uint8_t *out, int out_size);
+
+void *fk_aes_alloc(void);
+void fk_aes_free(void *ctx);
+int fk_aes_init(void *ctx, const uint8_t *key, int key_bits, int decrypt);
+int fk_aes_crypt(void *ctx, uint8_t *data, int blocks, uint8_t *iv);
+
+void *fk_file_map(const char *path);
+int fk_file_map_size(void *mapping);
+int fk_file_map_copy(void *mapping, uint8_t *out, int size);
+void fk_file_map_close(void *mapping);
+
+int fk_hwdevice_find_type(const char *name);
+const char *fk_hwdevice_type_name(int type);
+int fk_hwdevice_iterate_types(int prev);
+void *fk_hwdevice_ctx_alloc(int type);
+int fk_hwdevice_ctx_init(void *ref);
+void *fk_hwdevice_ctx_create(int type, const char *device, void *dict, int flags);
+void *fk_hwdevice_ctx_create_derived(int type, void *src, int flags);
+void *fk_hwdevice_ctx_create_derived_opts(int type, void *src, void *dict, int flags);
+void *fk_hwdevice_ctx_ref(void *ref);
+void fk_hwdevice_ctx_unref(void *ref);
+int fk_hwdevice_ctx_type(void *ref);
+
+void *fk_hwframe_ctx_alloc(void *device_ref);
+int fk_hwframe_ctx_init(void *ref);
+void fk_hwframe_ctx_unref(void *ref);
+int fk_hwframe_ctx_get_int(void *ref, int field);
+int fk_hwframe_ctx_set_int(void *ref, int field, int value);
+int fk_hwframe_get_buffer(void *ctx, void *frame, int flags);
+int fk_hwframe_get_transfer_buffer(void *ctx, void *frame);
+int fk_hwframe_transfer_data(void *dst, void *src, int flags);
+int fk_hwframe_map(void *dst, void *src, int flags);
+int fk_hwframe_transfer_format_count(void *ctx, int direction);
+int fk_hwframe_transfer_format_at(void *ctx, int direction, int index);
+void *fk_hwframe_ctx_create_derived(int format, void *derived_device,
+                                    void *source_frames, int flags);
+void *fk_hwdevice_constraints(void *ref);
+int fk_hwdevice_constraints_get_int(void *constraints, int field);
+int fk_hwdevice_constraints_format_count(void *constraints, int which);
+int fk_hwdevice_constraints_format_at(void *constraints, int which, int index);
+void fk_hwdevice_constraints_free(void *constraints);
+
+int fk_frame_set_hw_frames_ctx(void *frame, void *ref);
+void *fk_frame_get_hw_frames_ctx(void *frame);
+int fk_avctx_set_hw_device_ctx(void *ctx, void *ref);
+void *fk_avctx_get_hw_device_ctx(void *ctx);
+int fk_avctx_set_hw_frames_ctx(void *ctx, void *ref);
+void *fk_avctx_get_hw_frames_ctx(void *ctx);
+
+/* ==================== P2: subtitles ==================== */
+
+void *fk_subtitle_alloc(void);
+void fk_subtitle_free(void *subtitle);
+void fk_subtitle_clear(void *subtitle);
+int fk_subtitle_decode(void *avctx, void *packet, void *subtitle, int *got);
+int fk_subtitle_encode(void *avctx, void *subtitle, uint8_t *out, int out_size);
+int fk_subtitle_get_int(void *subtitle, int field);
+void fk_subtitle_set_int(void *subtitle, int field, int value);
+fk_i64 fk_subtitle_get_pts(void *subtitle);
+void fk_subtitle_set_pts(void *subtitle, fk_i64 pts);
+int fk_subtitle_rect_count(void *subtitle);
+const char *fk_subtitle_rect_text(void *subtitle, int index);
+const char *fk_subtitle_rect_ass(void *subtitle, int index);
+int fk_subtitle_rect_get_int(void *subtitle, int index, int field);
+int fk_subtitle_rect_get_linesize(void *subtitle, int index, int plane);
+int fk_subtitle_rect_copy_data(void *subtitle, int index, int plane,
+                               uint8_t *out, int out_size);
+int fk_subtitle_add_rect(void *subtitle, int type, int x, int y, int w, int h);
+int fk_subtitle_rect_set_text(void *subtitle, int index, const char *text);
+int fk_subtitle_rect_set_ass(void *subtitle, int index, const char *ass);
+int fk_avctx_set_subtitle_header(void *ctx, const uint8_t *data, int size);
+int fk_avctx_get_subtitle_header_size(void *ctx);
+int fk_avctx_copy_subtitle_header(void *ctx, uint8_t *out, int out_size);
+
+/* ==================== P2: programs, chapters, stream groups ==================== */
+
+int fk_format_nb_programs(void *ctx);
+void *fk_format_get_program(void *ctx, int index);
+int fk_format_nb_chapters(void *ctx);
+void *fk_format_get_chapter(void *ctx, int index);
+int fk_format_nb_stream_groups(void *ctx);
+void *fk_format_get_stream_group(void *ctx, int index);
+void *fk_format_new_program(void *ctx, int id);
+int fk_format_program_add_stream_index(void *ctx, int program_id, int stream_index);
+void *fk_format_find_program_from_stream(void *ctx, void *last, int stream_index);
+int fk_format_program_copy(void *dst, void *src, int program_id, int flags);
+void *fk_format_stream_group_create(void *ctx, int type, void *dict);
+int fk_stream_group_add_stream(void *group, void *stream);
+int fk_stream_group_add_stream_group(void *group, void *child);
+const char *fk_stream_group_name(int type);
+int fk_stream_group_get_int(void *group, int field);
+int fk_stream_group_set_int(void *group, int field, int value);
+fk_i64 fk_stream_group_get_id(void *group);
+int fk_stream_group_set_id(void *group, fk_i64 value);
+int fk_stream_group_metadata_count(void *group);
+const char *fk_stream_group_metadata_key_at(void *group, int index);
+const char *fk_stream_group_metadata_value_at(void *group, int index);
+const char *fk_stream_group_metadata_get(void *group, const char *key);
+int fk_stream_group_metadata_set(void *group, const char *key, const char *value);
+int fk_stream_group_entry_type(void *group, int index);
+void *fk_stream_group_entry_stream(void *group, int index);
+void *fk_stream_group_entry_group(void *group, int index);
+int fk_program_get_int(void *program, int field);
+int fk_program_set_int(void *program, int field, int value);
+fk_i64 fk_program_get_int64(void *program, int field);
+int fk_program_stream_count(void *program);
+int fk_program_stream_index_at(void *program, int index);
+int fk_program_metadata_count(void *program);
+const char *fk_program_metadata_key_at(void *program, int index);
+const char *fk_program_metadata_value_at(void *program, int index);
+const char *fk_program_metadata_get(void *program, const char *key);
+int fk_program_metadata_set(void *program, const char *key, const char *value);
+fk_i64 fk_chapter_get_id(void *chapter);
+int fk_chapter_get_time_base(void *chapter, int *num, int *den);
+fk_i64 fk_chapter_get_start(void *chapter);
+fk_i64 fk_chapter_get_end(void *chapter);
+int fk_chapter_metadata_count(void *chapter);
+const char *fk_chapter_metadata_key_at(void *chapter, int index);
+const char *fk_chapter_metadata_value_at(void *chapter, int index);
+const char *fk_chapter_metadata_get(void *chapter, const char *key);
+int fk_chapter_metadata_set(void *chapter, const char *key, const char *value);
+
 #ifdef __cplusplus
 }
 #endif

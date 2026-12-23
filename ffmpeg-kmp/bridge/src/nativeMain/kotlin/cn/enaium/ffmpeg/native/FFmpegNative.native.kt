@@ -341,6 +341,19 @@ public actual object FFmpegNative {
             fk_avctx_copy_extradata(ctx.asPointer(), bytes, size)
         }
 
+    public actual fun avctxSetSubtitleHeader(ctx: Long, data: ByteArray): Int =
+        data.withPinnedBytes { bytes, size ->
+            fk_avctx_set_subtitle_header(ctx.asPointer(), bytes, size)
+        }
+
+    public actual fun avctxSubtitleHeaderSize(ctx: Long): Int =
+        fk_avctx_get_subtitle_header_size(ctx.asPointer())
+
+    public actual fun avctxCopySubtitleHeader(ctx: Long, out: ByteArray): Int =
+        out.withPinnedBytes { bytes, size ->
+            fk_avctx_copy_subtitle_header(ctx.asPointer(), bytes, size)
+        }
+
     public actual fun findDecoderByName(name: String): Long =
         fk_find_decoder_by_name(name).asHandle()
 
@@ -1071,4 +1084,455 @@ public actual object FFmpegNative {
 
     public actual fun deviceConfiguration(): String? = fk_avdevice_configuration()?.toKString()
     public actual fun deviceLicense(): String? = fk_avdevice_license()?.toKString()
+
+    // ==================== P2: libavutil hash, encoding, file ====================
+
+    public actual fun md5Alloc(): Long = fk_md5_alloc().asHandle()
+    public actual fun md5Free(ctx: Long): Unit = fk_md5_free(ctx.asPointer())
+    public actual fun md5Init(ctx: Long): Unit = fk_md5_init(ctx.asPointer())
+    public actual fun md5Update(ctx: Long, data: ByteArray): Unit =
+        data.withPinnedBytes { bytes, size -> fk_md5_update(ctx.asPointer(), bytes, size) }
+
+    public actual fun md5Final(ctx: Long, out: ByteArray): Unit =
+        out.withPinnedBytes { bytes, size -> fk_md5_final(ctx.asPointer(), bytes, size) }
+
+    public actual fun shaAlloc(): Long = fk_sha_alloc().asHandle()
+    public actual fun shaFree(ctx: Long): Unit = fk_sha_free(ctx.asPointer())
+    public actual fun shaInit(ctx: Long, bits: Int): Int =
+        fk_sha_init(ctx.asPointer(), bits)
+
+    public actual fun shaUpdate(ctx: Long, data: ByteArray): Unit =
+        data.withPinnedBytes { bytes, size -> fk_sha_update(ctx.asPointer(), bytes, size) }
+
+    public actual fun shaFinal(ctx: Long, out: ByteArray): Unit =
+        out.withPinnedBytes { bytes, size -> fk_sha_final(ctx.asPointer(), bytes, size) }
+
+    public actual fun sha512Alloc(): Long = fk_sha512_alloc().asHandle()
+    public actual fun sha512Free(ctx: Long): Unit = fk_sha512_free(ctx.asPointer())
+    public actual fun sha512Init(ctx: Long, bits: Int): Int =
+        fk_sha512_init(ctx.asPointer(), bits)
+
+    public actual fun sha512Update(ctx: Long, data: ByteArray): Unit =
+        data.withPinnedBytes { bytes, size -> fk_sha512_update(ctx.asPointer(), bytes, size) }
+
+    public actual fun sha512Final(ctx: Long, out: ByteArray): Unit =
+        out.withPinnedBytes { bytes, size -> fk_sha512_final(ctx.asPointer(), bytes, size) }
+
+    public actual fun hmacAlloc(type: Int): Long = fk_hmac_alloc(type).asHandle()
+    public actual fun hmacFree(ctx: Long): Unit = fk_hmac_free(ctx.asPointer())
+    public actual fun hmacInit(ctx: Long, key: ByteArray): Unit =
+        key.withPinnedBytes { bytes, size -> fk_hmac_init(ctx.asPointer(), bytes, size) }
+
+    public actual fun hmacUpdate(ctx: Long, data: ByteArray): Unit =
+        data.withPinnedBytes { bytes, size -> fk_hmac_update(ctx.asPointer(), bytes, size) }
+
+    public actual fun hmacFinal(ctx: Long, out: ByteArray): Int =
+        out.withPinnedBytes { bytes, size -> fk_hmac_final(ctx.asPointer(), bytes, size) }
+
+    public actual fun crcCalc(id: Int, crc: Int, data: ByteArray): Int =
+        data.withPinnedBytes { bytes, size -> fk_crc_calc(id, crc, bytes, size) }
+
+    public actual fun crcCalcCustom(
+        le: Int,
+        bits: Int,
+        poly: Int,
+        crc: Int,
+        data: ByteArray,
+    ): Int = data.withPinnedBytes { bytes, size ->
+        fk_crc_calc_custom(le, bits, poly, crc, bytes, size)
+    }
+
+    public actual fun adler32Update(adler: Int, data: ByteArray): Int =
+        data.withPinnedBytes { bytes, size -> fk_adler32_update(adler, bytes, size) }
+
+    public actual fun base64Encode(data: ByteArray, out: ByteArray): Int =
+        data.withPinnedBytes { dataPtr, dataSize ->
+            out.withPinnedBytes { outPtr, outSize ->
+                fk_base64_encode(dataPtr, dataSize, outPtr, outSize)
+            }
+        }
+
+    public actual fun base64Decode(value: String, out: ByteArray): Int =
+        out.withPinnedBytes { outPtr, outSize ->
+            fk_base64_decode(value, outPtr, outSize)
+        }
+
+    public actual fun aesAlloc(): Long = fk_aes_alloc().asHandle()
+    public actual fun aesFree(ctx: Long): Unit = fk_aes_free(ctx.asPointer())
+    public actual fun aesInit(ctx: Long, key: ByteArray, keyBits: Int, decrypt: Boolean): Int =
+        key.withPinnedBytes { bytes, _ ->
+            fk_aes_init(ctx.asPointer(), bytes, keyBits, if (decrypt) 1 else 0)
+        }
+
+    public actual fun aesCrypt(ctx: Long, data: ByteArray, iv: ByteArray?): Int =
+        data.withPinnedBytes { dataPtr, size ->
+            if (iv == null) {
+                fk_aes_crypt(ctx.asPointer(), dataPtr, size / 16, null)
+            } else {
+                iv.withPinnedBytes { ivPtr, _ ->
+                    fk_aes_crypt(ctx.asPointer(), dataPtr, size / 16, ivPtr)
+                }
+            }
+        }
+
+    public actual fun fileMap(path: String): Long = fk_file_map(path).asHandle()
+    public actual fun fileMapSize(mapping: Long): Int =
+        fk_file_map_size(mapping.asPointer())
+
+    public actual fun fileMapCopy(mapping: Long, out: ByteArray): Int =
+        out.withPinnedBytes { bytes, size -> fk_file_map_copy(mapping.asPointer(), bytes, size) }
+
+    public actual fun fileMapClose(mapping: Long): Unit =
+        fk_file_map_close(mapping.asPointer())
+
+    // ==================== P2: libavutil hardware contexts ====================
+
+    public actual fun hwdeviceFindType(name: String): Int = fk_hwdevice_find_type(name)
+    public actual fun hwdeviceTypeName(type: Int): String? =
+        fk_hwdevice_type_name(type)?.toKString()
+
+    public actual fun hwdeviceIterateTypes(prev: Int): Int =
+        fk_hwdevice_iterate_types(prev)
+
+    public actual fun hwdeviceCtxAlloc(type: Int): Long =
+        fk_hwdevice_ctx_alloc(type).asHandle()
+
+    public actual fun hwdeviceCtxInit(ref: Long): Int = fk_hwdevice_ctx_init(ref.asPointer())
+    public actual fun hwdeviceCtxCreate(
+        type: Int,
+        device: String?,
+        dict: Long,
+        flags: Int,
+    ): Long = fk_hwdevice_ctx_create(type, device, dict.asPointer(), flags).asHandle()
+
+    public actual fun hwdeviceCtxCreateDerived(type: Int, src: Long, flags: Int): Long =
+        fk_hwdevice_ctx_create_derived(type, src.asPointer(), flags).asHandle()
+
+    public actual fun hwdeviceCtxCreateDerivedOpts(
+        type: Int,
+        src: Long,
+        dict: Long,
+        flags: Int,
+    ): Long = fk_hwdevice_ctx_create_derived_opts(
+        type,
+        src.asPointer(),
+        dict.asPointer(),
+        flags,
+    ).asHandle()
+
+    public actual fun hwdeviceCtxRef(ref: Long): Long =
+        fk_hwdevice_ctx_ref(ref.asPointer()).asHandle()
+
+    public actual fun hwdeviceCtxUnref(ref: Long): Unit = fk_hwdevice_ctx_unref(ref.asPointer())
+    public actual fun hwdeviceCtxType(ref: Long): Int = fk_hwdevice_ctx_type(ref.asPointer())
+
+    public actual fun hwframeCtxAlloc(deviceRef: Long): Long =
+        fk_hwframe_ctx_alloc(deviceRef.asPointer()).asHandle()
+
+    public actual fun hwframeCtxInit(ref: Long): Int = fk_hwframe_ctx_init(ref.asPointer())
+    public actual fun hwframeCtxUnref(ref: Long): Unit = fk_hwframe_ctx_unref(ref.asPointer())
+    public actual fun hwframeCtxGetInt(ref: Long, field: Int): Int =
+        fk_hwframe_ctx_get_int(ref.asPointer(), field)
+
+    public actual fun hwframeCtxSetInt(ref: Long, field: Int, value: Int): Int =
+        fk_hwframe_ctx_set_int(ref.asPointer(), field, value)
+
+    public actual fun hwframeGetBuffer(ctx: Long, frame: Long, flags: Int): Int =
+        fk_hwframe_get_buffer(ctx.asPointer(), frame.asPointer(), flags)
+
+    public actual fun hwframeGetTransferBuffer(ctx: Long, frame: Long): Int =
+        fk_hwframe_get_transfer_buffer(ctx.asPointer(), frame.asPointer())
+
+    public actual fun hwframeTransferData(dst: Long, src: Long, flags: Int): Int =
+        fk_hwframe_transfer_data(dst.asPointer(), src.asPointer(), flags)
+
+    public actual fun hwframeMap(dst: Long, src: Long, flags: Int): Int =
+        fk_hwframe_map(dst.asPointer(), src.asPointer(), flags)
+
+    public actual fun hwframeTransferFormatCount(ctx: Long, direction: Int): Int =
+        fk_hwframe_transfer_format_count(ctx.asPointer(), direction)
+
+    public actual fun hwframeTransferFormatAt(ctx: Long, direction: Int, index: Int): Int =
+        fk_hwframe_transfer_format_at(ctx.asPointer(), direction, index)
+
+    public actual fun hwframeCtxCreateDerived(
+        format: Int,
+        derivedDevice: Long,
+        sourceFrames: Long,
+        flags: Int,
+    ): Long = fk_hwframe_ctx_create_derived(
+        format,
+        derivedDevice.asPointer(),
+        sourceFrames.asPointer(),
+        flags,
+    ).asHandle()
+
+    public actual fun hwdeviceConstraints(ref: Long): Long =
+        fk_hwdevice_constraints(ref.asPointer()).asHandle()
+
+    public actual fun hwdeviceConstraintsGetInt(constraints: Long, field: Int): Int =
+        fk_hwdevice_constraints_get_int(constraints.asPointer(), field)
+
+    public actual fun hwdeviceConstraintsFormatCount(constraints: Long, which: Int): Int =
+        fk_hwdevice_constraints_format_count(constraints.asPointer(), which)
+
+    public actual fun hwdeviceConstraintsFormatAt(
+        constraints: Long,
+        which: Int,
+        index: Int,
+    ): Int = fk_hwdevice_constraints_format_at(constraints.asPointer(), which, index)
+
+    public actual fun hwdeviceConstraintsFree(constraints: Long): Unit =
+        fk_hwdevice_constraints_free(constraints.asPointer())
+
+    public actual fun frameSetHwFramesCtx(frame: Long, ref: Long): Int =
+        fk_frame_set_hw_frames_ctx(frame.asPointer(), ref.asPointer())
+
+    public actual fun frameGetHwFramesCtx(frame: Long): Long =
+        fk_frame_get_hw_frames_ctx(frame.asPointer()).asHandle()
+
+    public actual fun avctxSetHwDeviceCtx(ctx: Long, ref: Long): Int =
+        fk_avctx_set_hw_device_ctx(ctx.asPointer(), ref.asPointer())
+
+    public actual fun avctxGetHwDeviceCtx(ctx: Long): Long =
+        fk_avctx_get_hw_device_ctx(ctx.asPointer()).asHandle()
+
+    public actual fun avctxSetHwFramesCtx(ctx: Long, ref: Long): Int =
+        fk_avctx_set_hw_frames_ctx(ctx.asPointer(), ref.asPointer())
+
+    public actual fun avctxGetHwFramesCtx(ctx: Long): Long =
+        fk_avctx_get_hw_frames_ctx(ctx.asPointer()).asHandle()
+
+    // ==================== P2: libavcodec subtitles ====================
+
+    public actual fun subtitleAlloc(): Long = fk_subtitle_alloc().asHandle()
+    public actual fun subtitleFree(subtitle: Long): Unit =
+        fk_subtitle_free(subtitle.asPointer())
+
+    public actual fun subtitleClear(subtitle: Long): Unit =
+        fk_subtitle_clear(subtitle.asPointer())
+
+    public actual fun subtitleDecode(
+        avctx: Long,
+        packet: Long,
+        subtitle: Long,
+        got: IntArray,
+    ): Int = memScoped {
+        val gotVar = alloc<IntVar>()
+        val result = fk_subtitle_decode(
+            avctx.asPointer(),
+            packet.asPointer(),
+            subtitle.asPointer(),
+            gotVar.ptr,
+        )
+        if (got.isNotEmpty()) got[0] = gotVar.value
+        result
+    }
+
+    public actual fun subtitleEncode(avctx: Long, subtitle: Long, out: ByteArray): Int =
+        out.withPinnedBytes { bytes, size ->
+            fk_subtitle_encode(avctx.asPointer(), subtitle.asPointer(), bytes, size)
+        }
+
+    public actual fun subtitleGetInt(subtitle: Long, field: Int): Int =
+        fk_subtitle_get_int(subtitle.asPointer(), field)
+
+    public actual fun subtitleSetInt(subtitle: Long, field: Int, value: Int): Unit =
+        fk_subtitle_set_int(subtitle.asPointer(), field, value)
+
+    public actual fun subtitleGetPts(subtitle: Long): Long =
+        fk_subtitle_get_pts(subtitle.asPointer())
+
+    public actual fun subtitleSetPts(subtitle: Long, pts: Long): Unit =
+        fk_subtitle_set_pts(subtitle.asPointer(), pts)
+
+    public actual fun subtitleRectCount(subtitle: Long): Int =
+        fk_subtitle_rect_count(subtitle.asPointer())
+
+    public actual fun subtitleRectText(subtitle: Long, index: Int): String? =
+        fk_subtitle_rect_text(subtitle.asPointer(), index)?.toKString()
+
+    public actual fun subtitleRectAss(subtitle: Long, index: Int): String? =
+        fk_subtitle_rect_ass(subtitle.asPointer(), index)?.toKString()
+
+    public actual fun subtitleRectGetInt(subtitle: Long, index: Int, field: Int): Int =
+        fk_subtitle_rect_get_int(subtitle.asPointer(), index, field)
+
+    public actual fun subtitleRectLinesize(subtitle: Long, index: Int, plane: Int): Int =
+        fk_subtitle_rect_get_linesize(subtitle.asPointer(), index, plane)
+
+    public actual fun subtitleRectCopyData(
+        subtitle: Long,
+        index: Int,
+        plane: Int,
+        out: ByteArray,
+    ): Int = out.withPinnedBytes { bytes, size ->
+        fk_subtitle_rect_copy_data(subtitle.asPointer(), index, plane, bytes, size)
+    }
+
+    public actual fun subtitleAddRect(
+        subtitle: Long,
+        type: Int,
+        x: Int,
+        y: Int,
+        w: Int,
+        h: Int,
+    ): Int = fk_subtitle_add_rect(subtitle.asPointer(), type, x, y, w, h)
+
+    public actual fun subtitleRectSetText(subtitle: Long, index: Int, text: String?): Int =
+        fk_subtitle_rect_set_text(subtitle.asPointer(), index, text)
+
+    public actual fun subtitleRectSetAss(subtitle: Long, index: Int, ass: String?): Int =
+        fk_subtitle_rect_set_ass(subtitle.asPointer(), index, ass)
+
+    // ==================== P2: libavformat programs, chapters, stream groups ====================
+
+    public actual fun formatNbPrograms(ctx: Long): Int = fk_format_nb_programs(ctx.asPointer())
+    public actual fun formatGetProgram(ctx: Long, index: Int): Long =
+        fk_format_get_program(ctx.asPointer(), index).asHandle()
+
+    public actual fun formatNbChapters(ctx: Long): Int = fk_format_nb_chapters(ctx.asPointer())
+    public actual fun formatGetChapter(ctx: Long, index: Int): Long =
+        fk_format_get_chapter(ctx.asPointer(), index).asHandle()
+
+    public actual fun formatNbStreamGroups(ctx: Long): Int =
+        fk_format_nb_stream_groups(ctx.asPointer())
+
+    public actual fun formatGetStreamGroup(ctx: Long, index: Int): Long =
+        fk_format_get_stream_group(ctx.asPointer(), index).asHandle()
+
+    public actual fun formatNewProgram(ctx: Long, id: Int): Long =
+        fk_format_new_program(ctx.asPointer(), id).asHandle()
+
+    public actual fun formatProgramAddStreamIndex(
+        ctx: Long,
+        programId: Int,
+        streamIndex: Int,
+    ): Int = fk_format_program_add_stream_index(ctx.asPointer(), programId, streamIndex)
+
+    public actual fun formatFindProgramFromStream(
+        ctx: Long,
+        last: Long,
+        streamIndex: Int,
+    ): Long = fk_format_find_program_from_stream(
+        ctx.asPointer(),
+        last.asPointer(),
+        streamIndex,
+    ).asHandle()
+
+    public actual fun formatProgramCopy(
+        dst: Long,
+        src: Long,
+        programId: Int,
+        flags: Int,
+    ): Int = fk_format_program_copy(dst.asPointer(), src.asPointer(), programId, flags)
+
+    public actual fun formatStreamGroupCreate(ctx: Long, type: Int, dict: Long): Long =
+        fk_format_stream_group_create(ctx.asPointer(), type, dict.asPointer()).asHandle()
+
+    public actual fun streamGroupAddStream(group: Long, stream: Long): Int =
+        fk_stream_group_add_stream(group.asPointer(), stream.asPointer())
+
+    public actual fun streamGroupAddStreamGroup(group: Long, child: Long): Int =
+        fk_stream_group_add_stream_group(group.asPointer(), child.asPointer())
+
+    public actual fun streamGroupName(type: Int): String? =
+        fk_stream_group_name(type)?.toKString()
+
+    public actual fun streamGroupGetInt(group: Long, field: Int): Int =
+        fk_stream_group_get_int(group.asPointer(), field)
+
+    public actual fun streamGroupSetInt(group: Long, field: Int, value: Int): Int =
+        fk_stream_group_set_int(group.asPointer(), field, value)
+
+    public actual fun streamGroupGetId(group: Long): Long =
+        fk_stream_group_get_id(group.asPointer())
+
+    public actual fun streamGroupSetId(group: Long, value: Long): Int =
+        fk_stream_group_set_id(group.asPointer(), value)
+
+    public actual fun streamGroupMetadataCount(group: Long): Int =
+        fk_stream_group_metadata_count(group.asPointer())
+
+    public actual fun streamGroupMetadataKeyAt(group: Long, index: Int): String? =
+        fk_stream_group_metadata_key_at(group.asPointer(), index)?.toKString()
+
+    public actual fun streamGroupMetadataValueAt(group: Long, index: Int): String? =
+        fk_stream_group_metadata_value_at(group.asPointer(), index)?.toKString()
+
+    public actual fun streamGroupMetadataGet(group: Long, key: String): String? =
+        fk_stream_group_metadata_get(group.asPointer(), key)?.toKString()
+
+    public actual fun streamGroupMetadataSet(group: Long, key: String, value: String?): Int =
+        fk_stream_group_metadata_set(group.asPointer(), key, value)
+
+    public actual fun streamGroupEntryType(group: Long, index: Int): Int =
+        fk_stream_group_entry_type(group.asPointer(), index)
+
+    public actual fun streamGroupEntryStream(group: Long, index: Int): Long =
+        fk_stream_group_entry_stream(group.asPointer(), index).asHandle()
+
+    public actual fun streamGroupEntryGroup(group: Long, index: Int): Long =
+        fk_stream_group_entry_group(group.asPointer(), index).asHandle()
+
+    public actual fun programGetInt(program: Long, field: Int): Int =
+        fk_program_get_int(program.asPointer(), field)
+
+    public actual fun programSetInt(program: Long, field: Int, value: Int): Int =
+        fk_program_set_int(program.asPointer(), field, value)
+
+    public actual fun programGetInt64(program: Long, field: Int): Long =
+        fk_program_get_int64(program.asPointer(), field)
+
+    public actual fun programStreamCount(program: Long): Int =
+        fk_program_stream_count(program.asPointer())
+
+    public actual fun programStreamIndexAt(program: Long, index: Int): Int =
+        fk_program_stream_index_at(program.asPointer(), index)
+
+    public actual fun programMetadataCount(program: Long): Int =
+        fk_program_metadata_count(program.asPointer())
+
+    public actual fun programMetadataKeyAt(program: Long, index: Int): String? =
+        fk_program_metadata_key_at(program.asPointer(), index)?.toKString()
+
+    public actual fun programMetadataValueAt(program: Long, index: Int): String? =
+        fk_program_metadata_value_at(program.asPointer(), index)?.toKString()
+
+    public actual fun programMetadataGet(program: Long, key: String): String? =
+        fk_program_metadata_get(program.asPointer(), key)?.toKString()
+
+    public actual fun programMetadataSet(program: Long, key: String, value: String?): Int =
+        fk_program_metadata_set(program.asPointer(), key, value)
+
+    public actual fun chapterGetId(chapter: Long): Long =
+        fk_chapter_get_id(chapter.asPointer())
+
+    public actual fun chapterTimeBase(chapter: Long): Long = memScoped {
+        val num = alloc<IntVar>()
+        val den = alloc<IntVar>()
+        if (fk_chapter_get_time_base(chapter.asPointer(), num.ptr, den.ptr) < 0) 0L
+        else packRational(num.value, den.value)
+    }
+
+    public actual fun chapterGetStart(chapter: Long): Long =
+        fk_chapter_get_start(chapter.asPointer())
+
+    public actual fun chapterGetEnd(chapter: Long): Long =
+        fk_chapter_get_end(chapter.asPointer())
+
+    public actual fun chapterMetadataCount(chapter: Long): Int =
+        fk_chapter_metadata_count(chapter.asPointer())
+
+    public actual fun chapterMetadataKeyAt(chapter: Long, index: Int): String? =
+        fk_chapter_metadata_key_at(chapter.asPointer(), index)?.toKString()
+
+    public actual fun chapterMetadataValueAt(chapter: Long, index: Int): String? =
+        fk_chapter_metadata_value_at(chapter.asPointer(), index)?.toKString()
+
+    public actual fun chapterMetadataGet(chapter: Long, key: String): String? =
+        fk_chapter_metadata_get(chapter.asPointer(), key)?.toKString()
+
+    public actual fun chapterMetadataSet(chapter: Long, key: String, value: String?): Int =
+        fk_chapter_metadata_set(chapter.asPointer(), key, value)
 }

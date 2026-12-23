@@ -55,13 +55,13 @@ artifact. The seven libraries shipped by FFmpeg 9.1 are bound.
 
 ## Versioning
 
-The current release is `1.0.2-fixed.9.1.0`:
+The current release is `1.0.3-fixed.9.1.0`:
 
-- `1.0.2` — KMP module version (`kmpVersion` / `pinnedFfmpegVersion` in the root
+- `1.0.3` — KMP module version (`kmpVersion` / `pinnedFfmpegVersion` in the root
   `build.gradle.kts` combined into the published version).
 - `9.1.0` — pinned FFmpeg version (submodule tag `n9.1`).
 
-When changing the fixed version, search for `1.0.2-fixed.9.1.0` and update the
+When changing the fixed version, search for `1.0.3-fixed.9.1.0` and update the
 root version, `FFmpeg.BINDING_VERSION`, `AvUtil.BINDING_VERSION`, version tests,
 `README.md`, `.github/workflows/test.yml` and comments in
 `ffmpeg-kmp/build.gradle.kts`.
@@ -319,5 +319,17 @@ until Maven Central propagation is verified.
   templates/segments, swscale colorspace/slices, swresample layouts/delay,
   device enumeration) is exercised by `*ExtensionsTest.kt` across JVM,
   macOS Native, JS Node and Wasm Node.
+- P2 coverage (MD5/SHA/SHA512/HMAC/CRC/Adler32/Base64/AES/file mapping,
+  hardware contexts, subtitles, programs/chapters/stream groups) lives in
+  `AvP2Test`, `AvSubtitleTest` and `AvFormatP2Test`. The portable FFmpeg build
+  keeps hardware device implementations disabled, so hardware type discovery
+  works while device allocation/creation reports `ENOSYS` errors.
+- Subtitle encoders require `AvCodecContext.subtitleHeader` and
+  `timeBase`; the shim stores an owned copy of the header and frees it with
+  the context.
+- The C hash final functions return the number of digest bytes written so
+  WebAssembly bridges can copy the digest through their generic byte helper;
+  CRC follows FFmpeg's `av_crc` table semantics (not the usual reflected
+  zlib final-XOR form).
 - Web changes need `wasmJsNodeTest` and, for UI changes, a real browser check
   against `examples/camera-ffmpeg/build/dist/wasmJs/productionExecutable`.

@@ -290,6 +290,15 @@ public actual object FFmpegNative {
     public actual fun avctxCopyExtradata(ctx: Long, out: ByteArray): Int =
         copyBytes("fk_avctx_copy_extradata", ctx.p(), out)
 
+    public actual fun avctxSetSubtitleHeader(ctx: Long, data: ByteArray): Int =
+        writeByteCall("fk_avctx_set_subtitle_header", ctx.p(), data)
+
+    public actual fun avctxSubtitleHeaderSize(ctx: Long): Int =
+        i("fk_avctx_get_subtitle_header_size", ctx.p())
+
+    public actual fun avctxCopySubtitleHeader(ctx: Long, out: ByteArray): Int =
+        copyBytes("fk_avctx_copy_subtitle_header", ctx.p(), out)
+
     public actual fun findDecoderByName(name: String): Long =
         withString(name) { i("fk_find_decoder_by_name", it).handle() }
 
@@ -1219,4 +1228,586 @@ public actual object FFmpegNative {
             WebGlue.free(pointer)
         }
     }
+
+    // ==================== P2: libavutil hash, encoding, file ====================
+
+    public actual fun md5Alloc(): Long = i("fk_md5_alloc").handle()
+    public actual fun md5Free(ctx: Long): Unit = unit("fk_md5_free", ctx.p())
+    public actual fun md5Init(ctx: Long): Unit = unit("fk_md5_init", ctx.p())
+    public actual fun md5Update(ctx: Long, data: ByteArray): Unit =
+        writeByteCall("fk_md5_update", ctx.p(), data).let { }
+
+    public actual fun md5Final(ctx: Long, out: ByteArray): Unit =
+        copyBytes("fk_md5_final", ctx.p(), out).let { }
+
+    public actual fun shaAlloc(): Long = i("fk_sha_alloc").handle()
+    public actual fun shaFree(ctx: Long): Unit = unit("fk_sha_free", ctx.p())
+    public actual fun shaInit(ctx: Long, bits: Int): Int = i("fk_sha_init", ctx.p(), bits)
+    public actual fun shaUpdate(ctx: Long, data: ByteArray): Unit =
+        writeByteCall("fk_sha_update", ctx.p(), data).let { }
+
+    public actual fun shaFinal(ctx: Long, out: ByteArray): Unit =
+        copyBytes("fk_sha_final", ctx.p(), out).let { }
+
+    public actual fun sha512Alloc(): Long = i("fk_sha512_alloc").handle()
+    public actual fun sha512Free(ctx: Long): Unit = unit("fk_sha512_free", ctx.p())
+    public actual fun sha512Init(ctx: Long, bits: Int): Int =
+        i("fk_sha512_init", ctx.p(), bits)
+
+    public actual fun sha512Update(ctx: Long, data: ByteArray): Unit =
+        writeByteCall("fk_sha512_update", ctx.p(), data).let { }
+
+    public actual fun sha512Final(ctx: Long, out: ByteArray): Unit =
+        copyBytes("fk_sha512_final", ctx.p(), out).let { }
+
+    public actual fun hmacAlloc(type: Int): Long = i("fk_hmac_alloc", type).handle()
+    public actual fun hmacFree(ctx: Long): Unit = unit("fk_hmac_free", ctx.p())
+    public actual fun hmacInit(ctx: Long, key: ByteArray): Unit =
+        writeByteCall("fk_hmac_init", ctx.p(), key).let { }
+
+    public actual fun hmacUpdate(ctx: Long, data: ByteArray): Unit =
+        writeByteCall("fk_hmac_update", ctx.p(), data).let { }
+
+    public actual fun hmacFinal(ctx: Long, out: ByteArray): Int =
+        copyBytes("fk_hmac_final", ctx.p(), out)
+
+    public actual fun crcCalc(id: Int, crc: Int, data: ByteArray): Int {
+        if (data.isEmpty()) return i("fk_crc_calc", id, crc, 0, 0)
+        val pointer = WebGlue.writeBytes(data)
+        try {
+            return i("fk_crc_calc", id, crc, pointer, data.size)
+        } finally {
+            WebGlue.free(pointer)
+        }
+    }
+
+    public actual fun crcCalcCustom(
+        le: Int,
+        bits: Int,
+        poly: Int,
+        crc: Int,
+        data: ByteArray,
+    ): Int {
+        if (data.isEmpty()) return i("fk_crc_calc_custom", le, bits, poly, crc, 0, 0)
+        val pointer = WebGlue.writeBytes(data)
+        try {
+            return i("fk_crc_calc_custom", le, bits, poly, crc, pointer, data.size)
+        } finally {
+            WebGlue.free(pointer)
+        }
+    }
+
+    public actual fun adler32Update(adler: Int, data: ByteArray): Int {
+        if (data.isEmpty()) return i("fk_adler32_update", adler, 0, 0)
+        val pointer = WebGlue.writeBytes(data)
+        try {
+            return i("fk_adler32_update", adler, pointer, data.size)
+        } finally {
+            WebGlue.free(pointer)
+        }
+    }
+
+    public actual fun base64Encode(data: ByteArray, out: ByteArray): Int {
+        if (out.isEmpty()) return i("fk_base64_encode", 0, 0, 0, 0)
+        val dataPtr = if (data.isEmpty()) 0 else WebGlue.writeBytes(data)
+        val outPtr = WebGlue.alloc(out.size)
+        try {
+            val result = i(
+                "fk_base64_encode",
+                dataPtr,
+                data.size,
+                outPtr,
+                out.size,
+            )
+            if (result >= 0) {
+                WebGlue.readBytes(outPtr, out.size).copyInto(out)
+            }
+            return result
+        } finally {
+            if (dataPtr != 0) WebGlue.free(dataPtr)
+            WebGlue.free(outPtr)
+        }
+    }
+
+    public actual fun base64Decode(value: String, out: ByteArray): Int {
+        if (out.isEmpty()) {
+            return withString(value) { v -> i("fk_base64_decode", v, 0, 0) }
+        }
+        val outPtr = WebGlue.alloc(out.size)
+        try {
+            val result = withString(value) { v ->
+                i("fk_base64_decode", v, outPtr, out.size)
+            }
+            if (result >= 0) {
+                WebGlue.readBytes(outPtr, out.size).copyInto(out)
+            }
+            return result
+        } finally {
+            WebGlue.free(outPtr)
+        }
+    }
+
+    public actual fun aesAlloc(): Long = i("fk_aes_alloc").handle()
+    public actual fun aesFree(ctx: Long): Unit = unit("fk_aes_free", ctx.p())
+
+    public actual fun aesInit(ctx: Long, key: ByteArray, keyBits: Int, decrypt: Boolean): Int {
+        val keyPtr = WebGlue.writeBytes(key)
+        try {
+            return i("fk_aes_init", ctx.p(), keyPtr, keyBits, if (decrypt) 1 else 0)
+        } finally {
+            WebGlue.free(keyPtr)
+        }
+    }
+
+    public actual fun aesCrypt(ctx: Long, data: ByteArray, iv: ByteArray?): Int {
+        if (data.isEmpty()) return 0
+        val dataPtr = WebGlue.writeBytes(data)
+        val ivPtr = iv?.let { WebGlue.writeBytes(it) } ?: 0
+        try {
+            val result = i(
+                "fk_aes_crypt",
+                ctx.p(),
+                dataPtr,
+                data.size / 16,
+                ivPtr,
+            )
+            if (result >= 0) {
+                WebGlue.readBytes(dataPtr, data.size).copyInto(data)
+                if (iv != null && ivPtr != 0) {
+                    WebGlue.readBytes(ivPtr, iv.size).copyInto(iv)
+                }
+            }
+            return result
+        } finally {
+            WebGlue.free(dataPtr)
+            if (ivPtr != 0) WebGlue.free(ivPtr)
+        }
+    }
+
+    public actual fun fileMap(path: String): Long =
+        withString(path) { p -> i("fk_file_map", p).handle() }
+
+    public actual fun fileMapSize(mapping: Long): Int =
+        i("fk_file_map_size", mapping.p())
+
+    public actual fun fileMapCopy(mapping: Long, out: ByteArray): Int {
+        if (out.isEmpty()) return i("fk_file_map_copy", mapping.p(), 0, 0)
+        val pointer = WebGlue.alloc(out.size)
+        try {
+            val result = i("fk_file_map_copy", mapping.p(), pointer, out.size)
+            if (result > 0) WebGlue.readBytes(pointer, result).copyInto(out)
+            return result
+        } finally {
+            WebGlue.free(pointer)
+        }
+    }
+
+    public actual fun fileMapClose(mapping: Long): Unit =
+        unit("fk_file_map_close", mapping.p())
+
+    // ==================== P2: libavutil hardware contexts ====================
+
+    public actual fun hwdeviceFindType(name: String): Int =
+        withString(name) { it -> i("fk_hwdevice_find_type", it) }
+
+    public actual fun hwdeviceTypeName(type: Int): String? =
+        WebGlue.readString(i("fk_hwdevice_type_name", type))
+
+    public actual fun hwdeviceIterateTypes(prev: Int): Int =
+        i("fk_hwdevice_iterate_types", prev)
+
+    public actual fun hwdeviceCtxAlloc(type: Int): Long =
+        i("fk_hwdevice_ctx_alloc", type).handle()
+
+    public actual fun hwdeviceCtxInit(ref: Long): Int = i("fk_hwdevice_ctx_init", ref.p())
+
+    public actual fun hwdeviceCtxCreate(
+        type: Int,
+        device: String?,
+        dict: Long,
+        flags: Int,
+    ): Long = if (device == null) {
+        i("fk_hwdevice_ctx_create", type, 0, dict.p(), flags).handle()
+    } else {
+        withString(device) { d ->
+            i("fk_hwdevice_ctx_create", type, d, dict.p(), flags).handle()
+        }
+    }
+
+    public actual fun hwdeviceCtxCreateDerived(type: Int, src: Long, flags: Int): Long =
+        i("fk_hwdevice_ctx_create_derived", type, src.p(), flags).handle()
+
+    public actual fun hwdeviceCtxCreateDerivedOpts(
+        type: Int,
+        src: Long,
+        dict: Long,
+        flags: Int,
+    ): Long = i(
+        "fk_hwdevice_ctx_create_derived_opts",
+        type,
+        src.p(),
+        dict.p(),
+        flags,
+    ).handle()
+
+    public actual fun hwdeviceCtxRef(ref: Long): Long =
+        i("fk_hwdevice_ctx_ref", ref.p()).handle()
+
+    public actual fun hwdeviceCtxUnref(ref: Long): Unit =
+        unit("fk_hwdevice_ctx_unref", ref.p())
+
+    public actual fun hwdeviceCtxType(ref: Long): Int =
+        i("fk_hwdevice_ctx_type", ref.p())
+
+    public actual fun hwframeCtxAlloc(deviceRef: Long): Long =
+        i("fk_hwframe_ctx_alloc", deviceRef.p()).handle()
+
+    public actual fun hwframeCtxInit(ref: Long): Int = i("fk_hwframe_ctx_init", ref.p())
+    public actual fun hwframeCtxUnref(ref: Long): Unit = unit("fk_hwframe_ctx_unref", ref.p())
+    public actual fun hwframeCtxGetInt(ref: Long, field: Int): Int =
+        i("fk_hwframe_ctx_get_int", ref.p(), field)
+
+    public actual fun hwframeCtxSetInt(ref: Long, field: Int, value: Int): Int =
+        i("fk_hwframe_ctx_set_int", ref.p(), field, value)
+
+    public actual fun hwframeGetBuffer(ctx: Long, frame: Long, flags: Int): Int =
+        i("fk_hwframe_get_buffer", ctx.p(), frame.p(), flags)
+
+    public actual fun hwframeGetTransferBuffer(ctx: Long, frame: Long): Int =
+        i("fk_hwframe_get_transfer_buffer", ctx.p(), frame.p())
+
+    public actual fun hwframeTransferData(dst: Long, src: Long, flags: Int): Int =
+        i("fk_hwframe_transfer_data", dst.p(), src.p(), flags)
+
+    public actual fun hwframeMap(dst: Long, src: Long, flags: Int): Int =
+        i("fk_hwframe_map", dst.p(), src.p(), flags)
+
+    public actual fun hwframeTransferFormatCount(ctx: Long, direction: Int): Int =
+        i("fk_hwframe_transfer_format_count", ctx.p(), direction)
+
+    public actual fun hwframeTransferFormatAt(ctx: Long, direction: Int, index: Int): Int =
+        i("fk_hwframe_transfer_format_at", ctx.p(), direction, index)
+
+    public actual fun hwframeCtxCreateDerived(
+        format: Int,
+        derivedDevice: Long,
+        sourceFrames: Long,
+        flags: Int,
+    ): Long = i(
+        "fk_hwframe_ctx_create_derived",
+        format,
+        derivedDevice.p(),
+        sourceFrames.p(),
+        flags,
+    ).handle()
+
+    public actual fun hwdeviceConstraints(ref: Long): Long =
+        i("fk_hwdevice_constraints", ref.p()).handle()
+
+    public actual fun hwdeviceConstraintsGetInt(constraints: Long, field: Int): Int =
+        i("fk_hwdevice_constraints_get_int", constraints.p(), field)
+
+    public actual fun hwdeviceConstraintsFormatCount(constraints: Long, which: Int): Int =
+        i("fk_hwdevice_constraints_format_count", constraints.p(), which)
+
+    public actual fun hwdeviceConstraintsFormatAt(
+        constraints: Long,
+        which: Int,
+        index: Int,
+    ): Int = i("fk_hwdevice_constraints_format_at", constraints.p(), which, index)
+
+    public actual fun hwdeviceConstraintsFree(constraints: Long): Unit =
+        unit("fk_hwdevice_constraints_free", constraints.p())
+
+    public actual fun frameSetHwFramesCtx(frame: Long, ref: Long): Int =
+        i("fk_frame_set_hw_frames_ctx", frame.p(), ref.p())
+
+    public actual fun frameGetHwFramesCtx(frame: Long): Long =
+        i("fk_frame_get_hw_frames_ctx", frame.p()).handle()
+
+    public actual fun avctxSetHwDeviceCtx(ctx: Long, ref: Long): Int =
+        i("fk_avctx_set_hw_device_ctx", ctx.p(), ref.p())
+
+    public actual fun avctxGetHwDeviceCtx(ctx: Long): Long =
+        i("fk_avctx_get_hw_device_ctx", ctx.p()).handle()
+
+    public actual fun avctxSetHwFramesCtx(ctx: Long, ref: Long): Int =
+        i("fk_avctx_set_hw_frames_ctx", ctx.p(), ref.p())
+
+    public actual fun avctxGetHwFramesCtx(ctx: Long): Long =
+        i("fk_avctx_get_hw_frames_ctx", ctx.p()).handle()
+
+    // ==================== P2: libavcodec subtitles ====================
+
+    public actual fun subtitleAlloc(): Long = i("fk_subtitle_alloc").handle()
+    public actual fun subtitleFree(subtitle: Long): Unit =
+        unit("fk_subtitle_free", subtitle.p())
+
+    public actual fun subtitleClear(subtitle: Long): Unit =
+        unit("fk_subtitle_clear", subtitle.p())
+
+    public actual fun subtitleDecode(
+        avctx: Long,
+        packet: Long,
+        subtitle: Long,
+        got: IntArray,
+    ): Int {
+        val pointer = WebGlue.alloc(4)
+        try {
+            val result = i("fk_subtitle_decode", avctx.p(), packet.p(), subtitle.p(), pointer)
+            if (got.isNotEmpty()) got[0] = WebGlue.readInt(pointer)
+            return result
+        } finally {
+            WebGlue.free(pointer)
+        }
+    }
+
+    public actual fun subtitleEncode(avctx: Long, subtitle: Long, out: ByteArray): Int {
+        if (out.isEmpty()) return i("fk_subtitle_encode", avctx.p(), subtitle.p(), 0, 0)
+        val pointer = WebGlue.alloc(out.size)
+        try {
+            val result = i("fk_subtitle_encode", avctx.p(), subtitle.p(), pointer, out.size)
+            if (result > 0) WebGlue.readBytes(pointer, result).copyInto(out)
+            return result
+        } finally {
+            WebGlue.free(pointer)
+        }
+    }
+
+    public actual fun subtitleGetInt(subtitle: Long, field: Int): Int =
+        i("fk_subtitle_get_int", subtitle.p(), field)
+
+    public actual fun subtitleSetInt(subtitle: Long, field: Int, value: Int): Unit =
+        unit("fk_subtitle_set_int", subtitle.p(), field, value)
+
+    public actual fun subtitleGetPts(subtitle: Long): Long =
+        d("fk_subtitle_get_pts", subtitle.p()).toLong()
+
+    public actual fun subtitleSetPts(subtitle: Long, pts: Long): Unit =
+        dd("fk_subtitle_set_pts", subtitle.p().toDouble(), pts.toDouble()).let { }
+
+    public actual fun subtitleRectCount(subtitle: Long): Int =
+        i("fk_subtitle_rect_count", subtitle.p())
+
+    public actual fun subtitleRectText(subtitle: Long, index: Int): String? =
+        WebGlue.readString(i("fk_subtitle_rect_text", subtitle.p(), index))
+
+    public actual fun subtitleRectAss(subtitle: Long, index: Int): String? =
+        WebGlue.readString(i("fk_subtitle_rect_ass", subtitle.p(), index))
+
+    public actual fun subtitleRectGetInt(subtitle: Long, index: Int, field: Int): Int =
+        i("fk_subtitle_rect_get_int", subtitle.p(), index, field)
+
+    public actual fun subtitleRectLinesize(subtitle: Long, index: Int, plane: Int): Int =
+        i("fk_subtitle_rect_get_linesize", subtitle.p(), index, plane)
+
+    public actual fun subtitleRectCopyData(
+        subtitle: Long,
+        index: Int,
+        plane: Int,
+        out: ByteArray,
+    ): Int {
+        if (out.isEmpty()) {
+            return i("fk_subtitle_rect_copy_data", subtitle.p(), index, plane, 0, 0)
+        }
+        val pointer = WebGlue.alloc(out.size)
+        try {
+            val result = i(
+                "fk_subtitle_rect_copy_data",
+                subtitle.p(),
+                index,
+                plane,
+                pointer,
+                out.size,
+            )
+            if (result > 0) WebGlue.readBytes(pointer, result).copyInto(out)
+            return result
+        } finally {
+            WebGlue.free(pointer)
+        }
+    }
+
+    public actual fun subtitleAddRect(
+        subtitle: Long,
+        type: Int,
+        x: Int,
+        y: Int,
+        w: Int,
+        h: Int,
+    ): Int = i("fk_subtitle_add_rect", subtitle.p(), type, x, y, w, h)
+
+    public actual fun subtitleRectSetText(subtitle: Long, index: Int, text: String?): Int =
+        if (text == null) {
+            i("fk_subtitle_rect_set_text", subtitle.p(), index, 0)
+        } else {
+            withString(text) { t -> i("fk_subtitle_rect_set_text", subtitle.p(), index, t) }
+        }
+
+    public actual fun subtitleRectSetAss(subtitle: Long, index: Int, ass: String?): Int =
+        if (ass == null) {
+            i("fk_subtitle_rect_set_ass", subtitle.p(), index, 0)
+        } else {
+            withString(ass) { t -> i("fk_subtitle_rect_set_ass", subtitle.p(), index, t) }
+        }
+
+    // ==================== P2: libavformat programs, chapters, stream groups ====================
+
+    public actual fun formatNbPrograms(ctx: Long): Int = i("fk_format_nb_programs", ctx.p())
+    public actual fun formatGetProgram(ctx: Long, index: Int): Long =
+        i("fk_format_get_program", ctx.p(), index).handle()
+
+    public actual fun formatNbChapters(ctx: Long): Int = i("fk_format_nb_chapters", ctx.p())
+    public actual fun formatGetChapter(ctx: Long, index: Int): Long =
+        i("fk_format_get_chapter", ctx.p(), index).handle()
+
+    public actual fun formatNbStreamGroups(ctx: Long): Int =
+        i("fk_format_nb_stream_groups", ctx.p())
+
+    public actual fun formatGetStreamGroup(ctx: Long, index: Int): Long =
+        i("fk_format_get_stream_group", ctx.p(), index).handle()
+
+    public actual fun formatNewProgram(ctx: Long, id: Int): Long =
+        i("fk_format_new_program", ctx.p(), id).handle()
+
+    public actual fun formatProgramAddStreamIndex(
+        ctx: Long,
+        programId: Int,
+        streamIndex: Int,
+    ): Int = i("fk_format_program_add_stream_index", ctx.p(), programId, streamIndex)
+
+    public actual fun formatFindProgramFromStream(
+        ctx: Long,
+        last: Long,
+        streamIndex: Int,
+    ): Long = i("fk_format_find_program_from_stream", ctx.p(), last.p(), streamIndex).handle()
+
+    public actual fun formatProgramCopy(
+        dst: Long,
+        src: Long,
+        programId: Int,
+        flags: Int,
+    ): Int = i("fk_format_program_copy", dst.p(), src.p(), programId, flags)
+
+    public actual fun formatStreamGroupCreate(ctx: Long, type: Int, dict: Long): Long =
+        i("fk_format_stream_group_create", ctx.p(), type, dict.p()).handle()
+
+    public actual fun streamGroupAddStream(group: Long, stream: Long): Int =
+        i("fk_stream_group_add_stream", group.p(), stream.p())
+
+    public actual fun streamGroupAddStreamGroup(group: Long, child: Long): Int =
+        i("fk_stream_group_add_stream_group", group.p(), child.p())
+
+    public actual fun streamGroupName(type: Int): String? =
+        WebGlue.readString(i("fk_stream_group_name", type))
+
+    public actual fun streamGroupGetInt(group: Long, field: Int): Int =
+        i("fk_stream_group_get_int", group.p(), field)
+
+    public actual fun streamGroupSetInt(group: Long, field: Int, value: Int): Int =
+        i("fk_stream_group_set_int", group.p(), field, value)
+
+    public actual fun streamGroupGetId(group: Long): Long =
+        d("fk_stream_group_get_id", group.p()).toLong()
+
+    public actual fun streamGroupSetId(group: Long, value: Long): Int =
+        dd("fk_stream_group_set_id", group.p().toDouble(), value.toDouble()).toInt()
+
+    public actual fun streamGroupMetadataCount(group: Long): Int =
+        i("fk_stream_group_metadata_count", group.p())
+
+    public actual fun streamGroupMetadataKeyAt(group: Long, index: Int): String? =
+        WebGlue.readString(i("fk_stream_group_metadata_key_at", group.p(), index))
+
+    public actual fun streamGroupMetadataValueAt(group: Long, index: Int): String? =
+        WebGlue.readString(i("fk_stream_group_metadata_value_at", group.p(), index))
+
+    public actual fun streamGroupMetadataGet(group: Long, key: String): String? =
+        withString(key) { k -> WebGlue.readString(i("fk_stream_group_metadata_get", group.p(), k)) }
+
+    public actual fun streamGroupMetadataSet(group: Long, key: String, value: String?): Int =
+        withString(key) { k ->
+            if (value == null) {
+                i("fk_stream_group_metadata_set", group.p(), k, 0)
+            } else {
+                withString(value) { v -> i("fk_stream_group_metadata_set", group.p(), k, v) }
+            }
+        }
+
+    public actual fun streamGroupEntryType(group: Long, index: Int): Int =
+        i("fk_stream_group_entry_type", group.p(), index)
+
+    public actual fun streamGroupEntryStream(group: Long, index: Int): Long =
+        i("fk_stream_group_entry_stream", group.p(), index).handle()
+
+    public actual fun streamGroupEntryGroup(group: Long, index: Int): Long =
+        i("fk_stream_group_entry_group", group.p(), index).handle()
+
+    public actual fun programGetInt(program: Long, field: Int): Int =
+        i("fk_program_get_int", program.p(), field)
+
+    public actual fun programSetInt(program: Long, field: Int, value: Int): Int =
+        i("fk_program_set_int", program.p(), field, value)
+
+    public actual fun programGetInt64(program: Long, field: Int): Long =
+        d("fk_program_get_int64", program.p(), field).toLong()
+
+    public actual fun programStreamCount(program: Long): Int =
+        i("fk_program_stream_count", program.p())
+
+    public actual fun programStreamIndexAt(program: Long, index: Int): Int =
+        i("fk_program_stream_index_at", program.p(), index)
+
+    public actual fun programMetadataCount(program: Long): Int =
+        i("fk_program_metadata_count", program.p())
+
+    public actual fun programMetadataKeyAt(program: Long, index: Int): String? =
+        WebGlue.readString(i("fk_program_metadata_key_at", program.p(), index))
+
+    public actual fun programMetadataValueAt(program: Long, index: Int): String? =
+        WebGlue.readString(i("fk_program_metadata_value_at", program.p(), index))
+
+    public actual fun programMetadataGet(program: Long, key: String): String? =
+        withString(key) { k -> WebGlue.readString(i("fk_program_metadata_get", program.p(), k)) }
+
+    public actual fun programMetadataSet(program: Long, key: String, value: String?): Int =
+        withString(key) { k ->
+            if (value == null) {
+                i("fk_program_metadata_set", program.p(), k, 0)
+            } else {
+                withString(value) { v -> i("fk_program_metadata_set", program.p(), k, v) }
+            }
+        }
+
+    public actual fun chapterGetId(chapter: Long): Long =
+        d("fk_chapter_get_id", chapter.p()).toLong()
+
+    public actual fun chapterTimeBase(chapter: Long): Long =
+        readTwoInts("fk_chapter_get_time_base", chapter.p())
+
+    public actual fun chapterGetStart(chapter: Long): Long =
+        d("fk_chapter_get_start", chapter.p()).toLong()
+
+    public actual fun chapterGetEnd(chapter: Long): Long =
+        d("fk_chapter_get_end", chapter.p()).toLong()
+
+    public actual fun chapterMetadataCount(chapter: Long): Int =
+        i("fk_chapter_metadata_count", chapter.p())
+
+    public actual fun chapterMetadataKeyAt(chapter: Long, index: Int): String? =
+        WebGlue.readString(i("fk_chapter_metadata_key_at", chapter.p(), index))
+
+    public actual fun chapterMetadataValueAt(chapter: Long, index: Int): String? =
+        WebGlue.readString(i("fk_chapter_metadata_value_at", chapter.p(), index))
+
+    public actual fun chapterMetadataGet(chapter: Long, key: String): String? =
+        withString(key) { k -> WebGlue.readString(i("fk_chapter_metadata_get", chapter.p(), k)) }
+
+    public actual fun chapterMetadataSet(chapter: Long, key: String, value: String?): Int =
+        withString(key) { k ->
+            if (value == null) {
+                i("fk_chapter_metadata_set", chapter.p(), k, 0)
+            } else {
+                withString(value) { v -> i("fk_chapter_metadata_set", chapter.p(), k, v) }
+            }
+        }
 }

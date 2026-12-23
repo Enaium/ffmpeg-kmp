@@ -3,7 +3,7 @@
 Kotlin Multiplatform bindings for [FFmpeg](https://ffmpeg.org/) 9.1 on the
 JVM, Android, Kotlin/Native, Android Native, Kotlin/JS and Kotlin/Wasm.
 
-Version scheme: **1.0.2-fixed.9.1.0** — `1.0.2` is the KMP module version and
+Version scheme: **1.0.3-fixed.9.1.0** — `1.0.3` is the KMP module version and
 `9.1.0` is the pinned FFmpeg version.
 
 > FFmpeg 9.0 removed `libpostproc` upstream, so no `libpostproc-kmp` artifact
@@ -13,14 +13,14 @@ Version scheme: **1.0.2-fixed.9.1.0** — `1.0.2` is the KMP module version and
 
 | Maven artifact | FFmpeg library |
 |---|---|
-| `cn.enaium.ffmpeg:ffmpeg-kmp:1.0.2-fixed.9.1.0` | aggregate: all seven bindings |
-| `cn.enaium.ffmpeg:libavutil-kmp:1.0.2-fixed.9.1.0` | `libavutil` |
-| `cn.enaium.ffmpeg:libavcodec-kmp:1.0.2-fixed.9.1.0` | `libavcodec` |
-| `cn.enaium.ffmpeg:libavformat-kmp:1.0.2-fixed.9.1.0` | `libavformat` |
-| `cn.enaium.ffmpeg:libavfilter-kmp:1.0.2-fixed.9.1.0` | `libavfilter` |
-| `cn.enaium.ffmpeg:libswscale-kmp:1.0.2-fixed.9.1.0` | `libswscale` |
-| `cn.enaium.ffmpeg:libswresample-kmp:1.0.2-fixed.9.1.0` | `libswresample` |
-| `cn.enaium.ffmpeg:libavdevice-kmp:1.0.2-fixed.9.1.0` | `libavdevice` |
+| `cn.enaium.ffmpeg:ffmpeg-kmp:1.0.3-fixed.9.1.0` | aggregate: all seven bindings |
+| `cn.enaium.ffmpeg:libavutil-kmp:1.0.3-fixed.9.1.0` | `libavutil` |
+| `cn.enaium.ffmpeg:libavcodec-kmp:1.0.3-fixed.9.1.0` | `libavcodec` |
+| `cn.enaium.ffmpeg:libavformat-kmp:1.0.3-fixed.9.1.0` | `libavformat` |
+| `cn.enaium.ffmpeg:libavfilter-kmp:1.0.3-fixed.9.1.0` | `libavfilter` |
+| `cn.enaium.ffmpeg:libswscale-kmp:1.0.3-fixed.9.1.0` | `libswscale` |
+| `cn.enaium.ffmpeg:libswresample-kmp:1.0.3-fixed.9.1.0` | `libswresample` |
+| `cn.enaium.ffmpeg:libavdevice-kmp:1.0.3-fixed.9.1.0` | `libavdevice` |
 
 `ffmpeg-kmp` is the aggregate: it re-exports the seven library bindings and the
 root-package type aliases. Each `lib*-kmp` artifact can also be used
@@ -119,10 +119,10 @@ default initializer reads both files relative to the installed module; pass
 
 ```kotlin
 dependencies {
-    implementation("cn.enaium.ffmpeg:ffmpeg-kmp:1.0.2-fixed.9.1.0")
+    implementation("cn.enaium.ffmpeg:ffmpeg-kmp:1.0.3-fixed.9.1.0")
     // or only what you need:
-    implementation("cn.enaium.ffmpeg:libavcodec-kmp:1.0.2-fixed.9.1.0")
-    implementation("cn.enaium.ffmpeg:libavformat-kmp:1.0.2-fixed.9.1.0")
+    implementation("cn.enaium.ffmpeg:libavcodec-kmp:1.0.3-fixed.9.1.0")
+    implementation("cn.enaium.ffmpeg:libavformat-kmp:1.0.3-fixed.9.1.0")
 }
 ```
 
@@ -302,14 +302,23 @@ lower-level FFmpeg APIs:
 - **libavutil** — `AvBufferRef` (allocation, refcounts, writable copies),
   `AvChannelLayout` (default/parsed layouts, descriptions, comparison),
   `AvImage`/`AvSamples` size and format helpers, and `av_opt_*` accessors via
-  `setOption`/`option` on contexts.
+  `setOption`/`option` on contexts. Hashes and encoding (`AvMD5`, `AvSHA`,
+  `AvSHA512`, `AvHMAC`, `AvCRC`, `AvAdler32`, `AvBase64`, `AvAES`), mapped
+  files (`AvFile`/`AvFileMapping`), and hardware acceleration contexts
+  (`AvHWDeviceContext`, `AvHWFrameContext`, `AvHWConstraints`,
+  `AvHWDeviceType`) including attachment to `AvCodecContext` and `AvFrame`.
 - **libavcodec** — packet references, clone/copy, timestamps and typed side
   data (`setSideData`/`sideData`/`removeSideData`), `AvBSFContext`
-  bitstream filters, `AvCodecParser`, and codec options.
+  bitstream filters, `AvCodecParser`, subtitle decoding/encoding via
+  `AvSubtitle`/`AvSubtitleRect` and `AvCodecContext.decodeSubtitle`/
+  `encodeSubtitle`/`subtitleHeader`, and codec options.
 - **libavformat** — `AvioContext` custom callbacks, `AvioContext.open()` and
   dynamic output buffers (`createDynamicBuffer()`/`finishDynamic()`),
   `AvFormat.networkInit()`, `seekFile()`, `findBestStream()`, `flush()`,
-  `writeFrame()`, and context/stream metadata maps.
+  `writeFrame()`, programs (`AvProgram`, `newProgram`,
+  `findProgramFromStream`, `copyProgramFrom`), chapters (`AvChapter`),
+  stream groups (`AvStreamGroup`, `newStreamGroup`), and context/stream
+  metadata maps.
 - **libavfilter** — filter lookup/enumeration (`AvFilter.find`/`all`),
   complete graph parsing (`graph.parse(...)`), instance lookup/dump,
   `AvFilterGraphSegment` create/apply steps, buffersrc flags/EOF flushing, and

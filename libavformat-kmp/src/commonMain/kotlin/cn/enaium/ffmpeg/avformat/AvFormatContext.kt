@@ -156,12 +156,74 @@ public class AvFormatContext private constructor(
                 ?.let { AvStream(it, this) }
         }
 
+    public val programs: List<AvProgram>
+        get() = (0 until FFmpegNative.formatNbPrograms(handle)).mapNotNull { index ->
+            FFmpegNative.formatGetProgram(handle, index)
+                .takeIf { it != 0L }
+                ?.let { AvProgram(it, this) }
+        }
+
+    public val chapters: List<AvChapter>
+        get() = (0 until FFmpegNative.formatNbChapters(handle)).mapNotNull { index ->
+            FFmpegNative.formatGetChapter(handle, index)
+                .takeIf { it != 0L }
+                ?.let { AvChapter(it, this) }
+        }
+
+    public val streamGroups: List<AvStreamGroup>
+        get() = (0 until FFmpegNative.formatNbStreamGroups(handle)).mapNotNull { index ->
+            FFmpegNative.formatGetStreamGroup(handle, index)
+                .takeIf { it != 0L }
+                ?.let { AvStreamGroup(it, this) }
+        }
+
     /** Creates a new output stream; [codec] may be null. */
     public fun newStream(codec: AvCodec? = null): AvStream {
         check(output) { "newStream() is only valid on an output context" }
         val stream = FFmpegNative.formatNewStream(handle, codec?.handle ?: 0L)
         if (stream == 0L) throw AvException("avformat_new_stream failed")
         return AvStream(stream, this)
+    }
+
+    /** `av_new_program`; the program is owned by this format context. */
+    public fun newProgram(id: Int): AvProgram {
+        val program = FFmpegNative.formatNewProgram(handle, id)
+        if (program == 0L) throw AvException("av_new_program failed", FFmpegNative.lastError())
+        return AvProgram(program, this)
+    }
+
+    /** `av_program_add_stream_index2`. */
+    public fun addProgramStreamIndex(programId: Int, streamIndex: Int) {
+        AvError.check(
+            FFmpegNative.formatProgramAddStreamIndex(handle, programId, streamIndex),
+            "av_program_add_stream_index2",
+        )
+    }
+
+    /** `av_find_program_from_stream`. */
+    public fun findProgramFromStream(streamIndex: Int, last: AvProgram? = null): AvProgram? {
+        val program = FFmpegNative.formatFindProgramFromStream(handle, last?.handle ?: 0L, streamIndex)
+        return program.takeIf { it != 0L }?.let { AvProgram(it, this) }
+    }
+
+    /** `av_program_copy`; copies the matching program from [source]. */
+    public fun copyProgramFrom(source: AvFormatContext, programId: Int, flags: Int = 0) {
+        AvError.check(
+            FFmpegNative.formatProgramCopy(handle, source.handle, programId, flags),
+            "av_program_copy",
+        )
+    }
+
+    /** `avformat_stream_group_create`; the group is owned by this context. */
+    public fun newStreamGroup(
+        type: Int = AvStreamGroupParamsType.TILE_GRID,
+        options: AvDictionary? = null,
+    ): AvStreamGroup {
+        val group = FFmpegNative.formatStreamGroupCreate(handle, type, options?.handle ?: 0L)
+        if (group == 0L) {
+            throw AvException("avformat_stream_group_create failed", FFmpegNative.lastError())
+        }
+        return AvStreamGroup(group, this)
     }
 
     /** `avformat_find_stream_info`; input only. */

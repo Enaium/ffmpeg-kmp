@@ -209,6 +209,15 @@ public actual object FFmpegNative {
     public actual fun avctxCopyExtradata(ctx: Long, out: ByteArray): Int =
         FFmpegJni.avctxCopyExtradata(ctx, out)
 
+    public actual fun avctxSetSubtitleHeader(ctx: Long, data: ByteArray): Int =
+        FFmpegJni.avctxSetSubtitleHeader(ctx, data)
+
+    public actual fun avctxSubtitleHeaderSize(ctx: Long): Int =
+        FFmpegJni.avctxSubtitleHeaderSize(ctx)
+
+    public actual fun avctxCopySubtitleHeader(ctx: Long, out: ByteArray): Int =
+        FFmpegJni.avctxCopySubtitleHeader(ctx, out)
+
     public actual fun findDecoderByName(name: String): Long = FFmpegJni.findDecoderByName(name)
     public actual fun findEncoderByName(name: String): Long = FFmpegJni.findEncoderByName(name)
     public actual fun findDecoder(id: Int): Long = FFmpegJni.findDecoder(id)
@@ -735,4 +744,350 @@ public actual object FFmpegNative {
 
     public actual fun deviceConfiguration(): String? = FFmpegJni.deviceConfiguration()
     public actual fun deviceLicense(): String? = FFmpegJni.deviceLicense()
+
+    // ==================== P2: libavutil hash, encoding, file ====================
+
+    public actual fun md5Alloc(): Long = FFmpegJni.md5Alloc()
+    public actual fun md5Free(ctx: Long): Unit = FFmpegJni.md5Free(ctx)
+    public actual fun md5Init(ctx: Long): Unit = FFmpegJni.md5Init(ctx)
+    public actual fun md5Update(ctx: Long, data: ByteArray): Unit = FFmpegJni.md5Update(ctx, data)
+    public actual fun md5Final(ctx: Long, out: ByteArray): Unit = FFmpegJni.md5Final(ctx, out)
+
+    public actual fun shaAlloc(): Long = FFmpegJni.shaAlloc()
+    public actual fun shaFree(ctx: Long): Unit = FFmpegJni.shaFree(ctx)
+    public actual fun shaInit(ctx: Long, bits: Int): Int = FFmpegJni.shaInit(ctx, bits)
+    public actual fun shaUpdate(ctx: Long, data: ByteArray): Unit = FFmpegJni.shaUpdate(ctx, data)
+    public actual fun shaFinal(ctx: Long, out: ByteArray): Unit = FFmpegJni.shaFinal(ctx, out)
+
+    public actual fun sha512Alloc(): Long = FFmpegJni.sha512Alloc()
+    public actual fun sha512Free(ctx: Long): Unit = FFmpegJni.sha512Free(ctx)
+    public actual fun sha512Init(ctx: Long, bits: Int): Int = FFmpegJni.sha512Init(ctx, bits)
+    public actual fun sha512Update(ctx: Long, data: ByteArray): Unit =
+        FFmpegJni.sha512Update(ctx, data)
+
+    public actual fun sha512Final(ctx: Long, out: ByteArray): Unit = FFmpegJni.sha512Final(ctx, out)
+
+    public actual fun hmacAlloc(type: Int): Long = FFmpegJni.hmacAlloc(type)
+    public actual fun hmacFree(ctx: Long): Unit = FFmpegJni.hmacFree(ctx)
+    public actual fun hmacInit(ctx: Long, key: ByteArray): Unit = FFmpegJni.hmacInit(ctx, key)
+    public actual fun hmacUpdate(ctx: Long, data: ByteArray): Unit = FFmpegJni.hmacUpdate(ctx, data)
+    public actual fun hmacFinal(ctx: Long, out: ByteArray): Int = FFmpegJni.hmacFinal(ctx, out)
+
+    public actual fun crcCalc(id: Int, crc: Int, data: ByteArray): Int =
+        FFmpegJni.crcCalc(id, crc, data)
+
+    public actual fun crcCalcCustom(
+        le: Int,
+        bits: Int,
+        poly: Int,
+        crc: Int,
+        data: ByteArray,
+    ): Int = FFmpegJni.crcCalcCustom(le, bits, poly, crc, data)
+
+    public actual fun adler32Update(adler: Int, data: ByteArray): Int =
+        FFmpegJni.adler32Update(adler, data)
+
+    public actual fun base64Encode(data: ByteArray, out: ByteArray): Int =
+        FFmpegJni.base64Encode(data, out)
+
+    public actual fun base64Decode(value: String, out: ByteArray): Int =
+        FFmpegJni.base64Decode(value, out)
+
+    public actual fun aesAlloc(): Long = FFmpegJni.aesAlloc()
+    public actual fun aesFree(ctx: Long): Unit = FFmpegJni.aesFree(ctx)
+    public actual fun aesInit(ctx: Long, key: ByteArray, keyBits: Int, decrypt: Boolean): Int =
+        FFmpegJni.aesInit(ctx, key, keyBits, decrypt)
+
+    public actual fun aesCrypt(ctx: Long, data: ByteArray, iv: ByteArray?): Int =
+        FFmpegJni.aesCrypt(ctx, data, iv)
+
+    public actual fun fileMap(path: String): Long = FFmpegJni.fileMap(path)
+    public actual fun fileMapSize(mapping: Long): Int = FFmpegJni.fileMapSize(mapping)
+    public actual fun fileMapCopy(mapping: Long, out: ByteArray): Int =
+        FFmpegJni.fileMapCopy(mapping, out)
+
+    public actual fun fileMapClose(mapping: Long): Unit = FFmpegJni.fileMapClose(mapping)
+
+    // ==================== P2: libavutil hardware contexts ====================
+
+    public actual fun hwdeviceFindType(name: String): Int = FFmpegJni.hwdeviceFindType(name)
+    public actual fun hwdeviceTypeName(type: Int): String? = FFmpegJni.hwdeviceTypeName(type)
+    public actual fun hwdeviceIterateTypes(prev: Int): Int = FFmpegJni.hwdeviceIterateTypes(prev)
+    public actual fun hwdeviceCtxAlloc(type: Int): Long = FFmpegJni.hwdeviceCtxAlloc(type)
+    public actual fun hwdeviceCtxInit(ref: Long): Int = FFmpegJni.hwdeviceCtxInit(ref)
+
+    public actual fun hwdeviceCtxCreate(
+        type: Int,
+        device: String?,
+        dict: Long,
+        flags: Int,
+    ): Long = FFmpegJni.hwdeviceCtxCreate(type, device, dict, flags)
+
+    public actual fun hwdeviceCtxCreateDerived(type: Int, src: Long, flags: Int): Long =
+        FFmpegJni.hwdeviceCtxCreateDerived(type, src, flags)
+
+    public actual fun hwdeviceCtxCreateDerivedOpts(
+        type: Int,
+        src: Long,
+        dict: Long,
+        flags: Int,
+    ): Long = FFmpegJni.hwdeviceCtxCreateDerivedOpts(type, src, dict, flags)
+
+    public actual fun hwdeviceCtxRef(ref: Long): Long = FFmpegJni.hwdeviceCtxRef(ref)
+    public actual fun hwdeviceCtxUnref(ref: Long): Unit = FFmpegJni.hwdeviceCtxUnref(ref)
+    public actual fun hwdeviceCtxType(ref: Long): Int = FFmpegJni.hwdeviceCtxType(ref)
+
+    public actual fun hwframeCtxAlloc(deviceRef: Long): Long =
+        FFmpegJni.hwframeCtxAlloc(deviceRef)
+
+    public actual fun hwframeCtxInit(ref: Long): Int = FFmpegJni.hwframeCtxInit(ref)
+    public actual fun hwframeCtxUnref(ref: Long): Unit = FFmpegJni.hwframeCtxUnref(ref)
+    public actual fun hwframeCtxGetInt(ref: Long, field: Int): Int =
+        FFmpegJni.hwframeCtxGetInt(ref, field)
+
+    public actual fun hwframeCtxSetInt(ref: Long, field: Int, value: Int): Int =
+        FFmpegJni.hwframeCtxSetInt(ref, field, value)
+
+    public actual fun hwframeGetBuffer(ctx: Long, frame: Long, flags: Int): Int =
+        FFmpegJni.hwframeGetBuffer(ctx, frame, flags)
+
+    public actual fun hwframeGetTransferBuffer(ctx: Long, frame: Long): Int =
+        FFmpegJni.hwframeGetTransferBuffer(ctx, frame)
+
+    public actual fun hwframeTransferData(dst: Long, src: Long, flags: Int): Int =
+        FFmpegJni.hwframeTransferData(dst, src, flags)
+
+    public actual fun hwframeMap(dst: Long, src: Long, flags: Int): Int =
+        FFmpegJni.hwframeMap(dst, src, flags)
+
+    public actual fun hwframeTransferFormatCount(ctx: Long, direction: Int): Int =
+        FFmpegJni.hwframeTransferFormatCount(ctx, direction)
+
+    public actual fun hwframeTransferFormatAt(ctx: Long, direction: Int, index: Int): Int =
+        FFmpegJni.hwframeTransferFormatAt(ctx, direction, index)
+
+    public actual fun hwframeCtxCreateDerived(
+        format: Int,
+        derivedDevice: Long,
+        sourceFrames: Long,
+        flags: Int,
+    ): Long = FFmpegJni.hwframeCtxCreateDerived(format, derivedDevice, sourceFrames, flags)
+
+    public actual fun hwdeviceConstraints(ref: Long): Long =
+        FFmpegJni.hwdeviceConstraints(ref)
+
+    public actual fun hwdeviceConstraintsGetInt(constraints: Long, field: Int): Int =
+        FFmpegJni.hwdeviceConstraintsGetInt(constraints, field)
+
+    public actual fun hwdeviceConstraintsFormatCount(constraints: Long, which: Int): Int =
+        FFmpegJni.hwdeviceConstraintsFormatCount(constraints, which)
+
+    public actual fun hwdeviceConstraintsFormatAt(
+        constraints: Long,
+        which: Int,
+        index: Int,
+    ): Int = FFmpegJni.hwdeviceConstraintsFormatAt(constraints, which, index)
+
+    public actual fun hwdeviceConstraintsFree(constraints: Long): Unit =
+        FFmpegJni.hwdeviceConstraintsFree(constraints)
+
+    public actual fun frameSetHwFramesCtx(frame: Long, ref: Long): Int =
+        FFmpegJni.frameSetHwFramesCtx(frame, ref)
+
+    public actual fun frameGetHwFramesCtx(frame: Long): Long = FFmpegJni.frameGetHwFramesCtx(frame)
+    public actual fun avctxSetHwDeviceCtx(ctx: Long, ref: Long): Int =
+        FFmpegJni.avctxSetHwDeviceCtx(ctx, ref)
+
+    public actual fun avctxGetHwDeviceCtx(ctx: Long): Long = FFmpegJni.avctxGetHwDeviceCtx(ctx)
+    public actual fun avctxSetHwFramesCtx(ctx: Long, ref: Long): Int =
+        FFmpegJni.avctxSetHwFramesCtx(ctx, ref)
+
+    public actual fun avctxGetHwFramesCtx(ctx: Long): Long = FFmpegJni.avctxGetHwFramesCtx(ctx)
+
+    // ==================== P2: libavcodec subtitles ====================
+
+    public actual fun subtitleAlloc(): Long = FFmpegJni.subtitleAlloc()
+    public actual fun subtitleFree(subtitle: Long): Unit = FFmpegJni.subtitleFree(subtitle)
+    public actual fun subtitleClear(subtitle: Long): Unit = FFmpegJni.subtitleClear(subtitle)
+    public actual fun subtitleDecode(
+        avctx: Long,
+        packet: Long,
+        subtitle: Long,
+        got: IntArray,
+    ): Int = FFmpegJni.subtitleDecode(avctx, packet, subtitle, got)
+
+    public actual fun subtitleEncode(avctx: Long, subtitle: Long, out: ByteArray): Int =
+        FFmpegJni.subtitleEncode(avctx, subtitle, out)
+
+    public actual fun subtitleGetInt(subtitle: Long, field: Int): Int =
+        FFmpegJni.subtitleGetInt(subtitle, field)
+
+    public actual fun subtitleSetInt(subtitle: Long, field: Int, value: Int): Unit =
+        FFmpegJni.subtitleSetInt(subtitle, field, value)
+
+    public actual fun subtitleGetPts(subtitle: Long): Long = FFmpegJni.subtitleGetPts(subtitle)
+    public actual fun subtitleSetPts(subtitle: Long, pts: Long): Unit =
+        FFmpegJni.subtitleSetPts(subtitle, pts)
+
+    public actual fun subtitleRectCount(subtitle: Long): Int = FFmpegJni.subtitleRectCount(subtitle)
+    public actual fun subtitleRectText(subtitle: Long, index: Int): String? =
+        FFmpegJni.subtitleRectText(subtitle, index)
+
+    public actual fun subtitleRectAss(subtitle: Long, index: Int): String? =
+        FFmpegJni.subtitleRectAss(subtitle, index)
+
+    public actual fun subtitleRectGetInt(subtitle: Long, index: Int, field: Int): Int =
+        FFmpegJni.subtitleRectGetInt(subtitle, index, field)
+
+    public actual fun subtitleRectLinesize(subtitle: Long, index: Int, plane: Int): Int =
+        FFmpegJni.subtitleRectLinesize(subtitle, index, plane)
+
+    public actual fun subtitleRectCopyData(
+        subtitle: Long,
+        index: Int,
+        plane: Int,
+        out: ByteArray,
+    ): Int = FFmpegJni.subtitleRectCopyData(subtitle, index, plane, out)
+
+    public actual fun subtitleAddRect(
+        subtitle: Long,
+        type: Int,
+        x: Int,
+        y: Int,
+        w: Int,
+        h: Int,
+    ): Int = FFmpegJni.subtitleAddRect(subtitle, type, x, y, w, h)
+
+    public actual fun subtitleRectSetText(subtitle: Long, index: Int, text: String?): Int =
+        FFmpegJni.subtitleRectSetText(subtitle, index, text)
+
+    public actual fun subtitleRectSetAss(subtitle: Long, index: Int, ass: String?): Int =
+        FFmpegJni.subtitleRectSetAss(subtitle, index, ass)
+
+    // ==================== P2: libavformat programs, chapters, stream groups ====================
+
+    public actual fun formatNbPrograms(ctx: Long): Int = FFmpegJni.formatNbPrograms(ctx)
+    public actual fun formatGetProgram(ctx: Long, index: Int): Long =
+        FFmpegJni.formatGetProgram(ctx, index)
+
+    public actual fun formatNbChapters(ctx: Long): Int = FFmpegJni.formatNbChapters(ctx)
+    public actual fun formatGetChapter(ctx: Long, index: Int): Long =
+        FFmpegJni.formatGetChapter(ctx, index)
+
+    public actual fun formatNbStreamGroups(ctx: Long): Int = FFmpegJni.formatNbStreamGroups(ctx)
+    public actual fun formatGetStreamGroup(ctx: Long, index: Int): Long =
+        FFmpegJni.formatGetStreamGroup(ctx, index)
+
+    public actual fun formatNewProgram(ctx: Long, id: Int): Long =
+        FFmpegJni.formatNewProgram(ctx, id)
+
+    public actual fun formatProgramAddStreamIndex(
+        ctx: Long,
+        programId: Int,
+        streamIndex: Int,
+    ): Int = FFmpegJni.formatProgramAddStreamIndex(ctx, programId, streamIndex)
+
+    public actual fun formatFindProgramFromStream(
+        ctx: Long,
+        last: Long,
+        streamIndex: Int,
+    ): Long = FFmpegJni.formatFindProgramFromStream(ctx, last, streamIndex)
+
+    public actual fun formatProgramCopy(
+        dst: Long,
+        src: Long,
+        programId: Int,
+        flags: Int,
+    ): Int = FFmpegJni.formatProgramCopy(dst, src, programId, flags)
+
+    public actual fun formatStreamGroupCreate(ctx: Long, type: Int, dict: Long): Long =
+        FFmpegJni.formatStreamGroupCreate(ctx, type, dict)
+
+    public actual fun streamGroupAddStream(group: Long, stream: Long): Int =
+        FFmpegJni.streamGroupAddStream(group, stream)
+
+    public actual fun streamGroupAddStreamGroup(group: Long, child: Long): Int =
+        FFmpegJni.streamGroupAddStreamGroup(group, child)
+
+    public actual fun streamGroupName(type: Int): String? = FFmpegJni.streamGroupName(type)
+    public actual fun streamGroupGetInt(group: Long, field: Int): Int =
+        FFmpegJni.streamGroupGetInt(group, field)
+
+    public actual fun streamGroupSetInt(group: Long, field: Int, value: Int): Int =
+        FFmpegJni.streamGroupSetInt(group, field, value)
+
+    public actual fun streamGroupGetId(group: Long): Long = FFmpegJni.streamGroupGetId(group)
+    public actual fun streamGroupSetId(group: Long, value: Long): Int =
+        FFmpegJni.streamGroupSetId(group, value)
+
+    public actual fun streamGroupMetadataCount(group: Long): Int =
+        FFmpegJni.streamGroupMetadataCount(group)
+
+    public actual fun streamGroupMetadataKeyAt(group: Long, index: Int): String? =
+        FFmpegJni.streamGroupMetadataKeyAt(group, index)
+
+    public actual fun streamGroupMetadataValueAt(group: Long, index: Int): String? =
+        FFmpegJni.streamGroupMetadataValueAt(group, index)
+
+    public actual fun streamGroupMetadataGet(group: Long, key: String): String? =
+        FFmpegJni.streamGroupMetadataGet(group, key)
+
+    public actual fun streamGroupMetadataSet(group: Long, key: String, value: String?): Int =
+        FFmpegJni.streamGroupMetadataSet(group, key, value)
+
+    public actual fun streamGroupEntryType(group: Long, index: Int): Int =
+        FFmpegJni.streamGroupEntryType(group, index)
+
+    public actual fun streamGroupEntryStream(group: Long, index: Int): Long =
+        FFmpegJni.streamGroupEntryStream(group, index)
+
+    public actual fun streamGroupEntryGroup(group: Long, index: Int): Long =
+        FFmpegJni.streamGroupEntryGroup(group, index)
+
+    public actual fun programGetInt(program: Long, field: Int): Int =
+        FFmpegJni.programGetInt(program, field)
+
+    public actual fun programSetInt(program: Long, field: Int, value: Int): Int =
+        FFmpegJni.programSetInt(program, field, value)
+
+    public actual fun programGetInt64(program: Long, field: Int): Long =
+        FFmpegJni.programGetInt64(program, field)
+
+    public actual fun programStreamCount(program: Long): Int = FFmpegJni.programStreamCount(program)
+    public actual fun programStreamIndexAt(program: Long, index: Int): Int =
+        FFmpegJni.programStreamIndexAt(program, index)
+
+    public actual fun programMetadataCount(program: Long): Int =
+        FFmpegJni.programMetadataCount(program)
+
+    public actual fun programMetadataKeyAt(program: Long, index: Int): String? =
+        FFmpegJni.programMetadataKeyAt(program, index)
+
+    public actual fun programMetadataValueAt(program: Long, index: Int): String? =
+        FFmpegJni.programMetadataValueAt(program, index)
+
+    public actual fun programMetadataGet(program: Long, key: String): String? =
+        FFmpegJni.programMetadataGet(program, key)
+
+    public actual fun programMetadataSet(program: Long, key: String, value: String?): Int =
+        FFmpegJni.programMetadataSet(program, key, value)
+
+    public actual fun chapterGetId(chapter: Long): Long = FFmpegJni.chapterGetId(chapter)
+    public actual fun chapterTimeBase(chapter: Long): Long = FFmpegJni.chapterTimeBase(chapter)
+    public actual fun chapterGetStart(chapter: Long): Long = FFmpegJni.chapterGetStart(chapter)
+    public actual fun chapterGetEnd(chapter: Long): Long = FFmpegJni.chapterGetEnd(chapter)
+    public actual fun chapterMetadataCount(chapter: Long): Int =
+        FFmpegJni.chapterMetadataCount(chapter)
+
+    public actual fun chapterMetadataKeyAt(chapter: Long, index: Int): String? =
+        FFmpegJni.chapterMetadataKeyAt(chapter, index)
+
+    public actual fun chapterMetadataValueAt(chapter: Long, index: Int): String? =
+        FFmpegJni.chapterMetadataValueAt(chapter, index)
+
+    public actual fun chapterMetadataGet(chapter: Long, key: String): String? =
+        FFmpegJni.chapterMetadataGet(chapter, key)
+
+    public actual fun chapterMetadataSet(chapter: Long, key: String, value: String?): Int =
+        FFmpegJni.chapterMetadataSet(chapter, key, value)
 }

@@ -78,7 +78,7 @@ val androidNdkHost = androidNdkHostTag()
 val hasSigningKey = providers.gradleProperty("signing.keyId").isPresent ||
     providers.gradleProperty("signing.secretKeyRingFile").isPresent
 
-val kmpVersion = "1.0.2"
+val kmpVersion = "1.0.3"
 val pinnedFfmpegVersion = "9.1.0"
 val bindingVersion = "$kmpVersion-fixed.$pinnedFfmpegVersion"
 

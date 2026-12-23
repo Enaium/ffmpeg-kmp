@@ -93,6 +93,20 @@ public class AvFrame private constructor(handle: Long) : AutoCloseable {
         AvError.check(FFmpegNative.frameMakeWritable(handle), "av_frame_make_writable")
     }
 
+    /** Attaches a hardware frames context (`av_frame.hw_frames_ctx`). */
+    public fun setHwFramesContext(context: AvHWFrameContext?) {
+        AvError.check(
+            FFmpegNative.frameSetHwFramesCtx(handle, context?.handle ?: 0L),
+            "AVFrame.hw_frames_ctx",
+        )
+    }
+
+    /** Returns a new reference to the hardware frames context, or `null`. */
+    public fun hwFramesContext(): AvHWFrameContext? {
+        val ref = FFmpegNative.frameGetHwFramesCtx(handle)
+        return if (ref == 0L) null else AvHWFrameContext(ref)
+    }
+
     public fun unref() {
         FFmpegNative.frameUnref(handle)
     }

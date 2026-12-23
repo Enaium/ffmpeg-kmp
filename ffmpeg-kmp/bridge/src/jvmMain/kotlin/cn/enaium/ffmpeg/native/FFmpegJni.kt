@@ -137,6 +137,9 @@ internal object FFmpegJni {
     external fun avctxSetExtradata(ctx: Long, data: ByteArray): Int
     external fun avctxExtradataSize(ctx: Long): Int
     external fun avctxCopyExtradata(ctx: Long, out: ByteArray): Int
+    external fun avctxSetSubtitleHeader(ctx: Long, data: ByteArray): Int
+    external fun avctxSubtitleHeaderSize(ctx: Long): Int
+    external fun avctxCopySubtitleHeader(ctx: Long, out: ByteArray): Int
 
     external fun findDecoderByName(name: String): Long
     external fun findEncoderByName(name: String): Long
@@ -431,4 +434,171 @@ internal object FFmpegJni {
     external fun deviceDevToAppControlMessage(ctx: Long, type: Int, data: ByteArray): Int
     external fun deviceConfiguration(): String?
     external fun deviceLicense(): String?
+
+    // ==================== P2: libavutil hash, encoding, file ====================
+
+    external fun md5Alloc(): Long
+    external fun md5Free(ctx: Long)
+    external fun md5Init(ctx: Long)
+    external fun md5Update(ctx: Long, data: ByteArray)
+    external fun md5Final(ctx: Long, out: ByteArray)
+
+    external fun shaAlloc(): Long
+    external fun shaFree(ctx: Long)
+    external fun shaInit(ctx: Long, bits: Int): Int
+    external fun shaUpdate(ctx: Long, data: ByteArray)
+    external fun shaFinal(ctx: Long, out: ByteArray)
+
+    external fun sha512Alloc(): Long
+    external fun sha512Free(ctx: Long)
+    external fun sha512Init(ctx: Long, bits: Int): Int
+    external fun sha512Update(ctx: Long, data: ByteArray)
+    external fun sha512Final(ctx: Long, out: ByteArray)
+
+    external fun hmacAlloc(type: Int): Long
+    external fun hmacFree(ctx: Long)
+    external fun hmacInit(ctx: Long, key: ByteArray)
+    external fun hmacUpdate(ctx: Long, data: ByteArray)
+    external fun hmacFinal(ctx: Long, out: ByteArray): Int
+
+    external fun crcCalc(id: Int, crc: Int, data: ByteArray): Int
+    external fun crcCalcCustom(le: Int, bits: Int, poly: Int, crc: Int, data: ByteArray): Int
+    external fun adler32Update(adler: Int, data: ByteArray): Int
+    external fun base64Encode(data: ByteArray, out: ByteArray): Int
+    external fun base64Decode(value: String, out: ByteArray): Int
+
+    external fun aesAlloc(): Long
+    external fun aesFree(ctx: Long)
+    external fun aesInit(ctx: Long, key: ByteArray, keyBits: Int, decrypt: Boolean): Int
+    external fun aesCrypt(ctx: Long, data: ByteArray, iv: ByteArray?): Int
+
+    external fun fileMap(path: String): Long
+    external fun fileMapSize(mapping: Long): Int
+    external fun fileMapCopy(mapping: Long, out: ByteArray): Int
+    external fun fileMapClose(mapping: Long)
+
+    // ==================== P2: libavutil hardware contexts ====================
+
+    external fun hwdeviceFindType(name: String): Int
+    external fun hwdeviceTypeName(type: Int): String?
+    external fun hwdeviceIterateTypes(prev: Int): Int
+    external fun hwdeviceCtxAlloc(type: Int): Long
+    external fun hwdeviceCtxInit(ref: Long): Int
+    external fun hwdeviceCtxCreate(type: Int, device: String?, dict: Long, flags: Int): Long
+    external fun hwdeviceCtxCreateDerived(type: Int, src: Long, flags: Int): Long
+    external fun hwdeviceCtxCreateDerivedOpts(
+        type: Int,
+        src: Long,
+        dict: Long,
+        flags: Int,
+    ): Long
+    external fun hwdeviceCtxRef(ref: Long): Long
+    external fun hwdeviceCtxUnref(ref: Long)
+    external fun hwdeviceCtxType(ref: Long): Int
+
+    external fun hwframeCtxAlloc(deviceRef: Long): Long
+    external fun hwframeCtxInit(ref: Long): Int
+    external fun hwframeCtxUnref(ref: Long)
+    external fun hwframeCtxGetInt(ref: Long, field: Int): Int
+    external fun hwframeCtxSetInt(ref: Long, field: Int, value: Int): Int
+    external fun hwframeGetBuffer(ctx: Long, frame: Long, flags: Int): Int
+    external fun hwframeGetTransferBuffer(ctx: Long, frame: Long): Int
+    external fun hwframeTransferData(dst: Long, src: Long, flags: Int): Int
+    external fun hwframeMap(dst: Long, src: Long, flags: Int): Int
+    external fun hwframeTransferFormatCount(ctx: Long, direction: Int): Int
+    external fun hwframeTransferFormatAt(ctx: Long, direction: Int, index: Int): Int
+    external fun hwframeCtxCreateDerived(
+        format: Int,
+        derivedDevice: Long,
+        sourceFrames: Long,
+        flags: Int,
+    ): Long
+    external fun hwdeviceConstraints(ref: Long): Long
+    external fun hwdeviceConstraintsGetInt(constraints: Long, field: Int): Int
+    external fun hwdeviceConstraintsFormatCount(constraints: Long, which: Int): Int
+    external fun hwdeviceConstraintsFormatAt(constraints: Long, which: Int, index: Int): Int
+    external fun hwdeviceConstraintsFree(constraints: Long)
+
+    external fun frameSetHwFramesCtx(frame: Long, ref: Long): Int
+    external fun frameGetHwFramesCtx(frame: Long): Long
+    external fun avctxSetHwDeviceCtx(ctx: Long, ref: Long): Int
+    external fun avctxGetHwDeviceCtx(ctx: Long): Long
+    external fun avctxSetHwFramesCtx(ctx: Long, ref: Long): Int
+    external fun avctxGetHwFramesCtx(ctx: Long): Long
+
+    // ==================== P2: libavcodec subtitles ====================
+
+    external fun subtitleAlloc(): Long
+    external fun subtitleFree(subtitle: Long)
+    external fun subtitleClear(subtitle: Long)
+    external fun subtitleDecode(avctx: Long, packet: Long, subtitle: Long, got: IntArray): Int
+    external fun subtitleEncode(avctx: Long, subtitle: Long, out: ByteArray): Int
+    external fun subtitleGetInt(subtitle: Long, field: Int): Int
+    external fun subtitleSetInt(subtitle: Long, field: Int, value: Int)
+    external fun subtitleGetPts(subtitle: Long): Long
+    external fun subtitleSetPts(subtitle: Long, pts: Long)
+    external fun subtitleRectCount(subtitle: Long): Int
+    external fun subtitleRectText(subtitle: Long, index: Int): String?
+    external fun subtitleRectAss(subtitle: Long, index: Int): String?
+    external fun subtitleRectGetInt(subtitle: Long, index: Int, field: Int): Int
+    external fun subtitleRectLinesize(subtitle: Long, index: Int, plane: Int): Int
+    external fun subtitleRectCopyData(subtitle: Long, index: Int, plane: Int, out: ByteArray): Int
+    external fun subtitleAddRect(
+        subtitle: Long,
+        type: Int,
+        x: Int,
+        y: Int,
+        w: Int,
+        h: Int,
+    ): Int
+    external fun subtitleRectSetText(subtitle: Long, index: Int, text: String?): Int
+    external fun subtitleRectSetAss(subtitle: Long, index: Int, ass: String?): Int
+
+    // ==================== P2: libavformat programs, chapters, stream groups ====================
+
+    external fun formatNbPrograms(ctx: Long): Int
+    external fun formatGetProgram(ctx: Long, index: Int): Long
+    external fun formatNbChapters(ctx: Long): Int
+    external fun formatGetChapter(ctx: Long, index: Int): Long
+    external fun formatNbStreamGroups(ctx: Long): Int
+    external fun formatGetStreamGroup(ctx: Long, index: Int): Long
+    external fun formatNewProgram(ctx: Long, id: Int): Long
+    external fun formatProgramAddStreamIndex(ctx: Long, programId: Int, streamIndex: Int): Int
+    external fun formatFindProgramFromStream(ctx: Long, last: Long, streamIndex: Int): Long
+    external fun formatProgramCopy(dst: Long, src: Long, programId: Int, flags: Int): Int
+    external fun formatStreamGroupCreate(ctx: Long, type: Int, dict: Long): Long
+    external fun streamGroupAddStream(group: Long, stream: Long): Int
+    external fun streamGroupAddStreamGroup(group: Long, child: Long): Int
+    external fun streamGroupName(type: Int): String?
+    external fun streamGroupGetInt(group: Long, field: Int): Int
+    external fun streamGroupSetInt(group: Long, field: Int, value: Int): Int
+    external fun streamGroupGetId(group: Long): Long
+    external fun streamGroupSetId(group: Long, value: Long): Int
+    external fun streamGroupMetadataCount(group: Long): Int
+    external fun streamGroupMetadataKeyAt(group: Long, index: Int): String?
+    external fun streamGroupMetadataValueAt(group: Long, index: Int): String?
+    external fun streamGroupMetadataGet(group: Long, key: String): String?
+    external fun streamGroupMetadataSet(group: Long, key: String, value: String?): Int
+    external fun streamGroupEntryType(group: Long, index: Int): Int
+    external fun streamGroupEntryStream(group: Long, index: Int): Long
+    external fun streamGroupEntryGroup(group: Long, index: Int): Long
+    external fun programGetInt(program: Long, field: Int): Int
+    external fun programSetInt(program: Long, field: Int, value: Int): Int
+    external fun programGetInt64(program: Long, field: Int): Long
+    external fun programStreamCount(program: Long): Int
+    external fun programStreamIndexAt(program: Long, index: Int): Int
+    external fun programMetadataCount(program: Long): Int
+    external fun programMetadataKeyAt(program: Long, index: Int): String?
+    external fun programMetadataValueAt(program: Long, index: Int): String?
+    external fun programMetadataGet(program: Long, key: String): String?
+    external fun programMetadataSet(program: Long, key: String, value: String?): Int
+    external fun chapterGetId(chapter: Long): Long
+    external fun chapterTimeBase(chapter: Long): Long
+    external fun chapterGetStart(chapter: Long): Long
+    external fun chapterGetEnd(chapter: Long): Long
+    external fun chapterMetadataCount(chapter: Long): Int
+    external fun chapterMetadataKeyAt(chapter: Long, index: Int): String?
+    external fun chapterMetadataValueAt(chapter: Long, index: Int): String?
+    external fun chapterMetadataGet(chapter: Long, key: String): String?
+    external fun chapterMetadataSet(chapter: Long, key: String, value: String?): Int
 }

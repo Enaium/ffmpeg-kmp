@@ -131,7 +131,7 @@ jobs:
       - name: Verify Maven Local artifacts
         run: |
           REPO="$HOME/.m2/repository/cn/enaium/ffmpeg"
-          VERSION="1.0.2-fixed.9.1.0"
+          VERSION="1.0.3-fixed.9.1.0"
           test -f "$REPO/ffmpeg-kmp-jvm/$VERSION/ffmpeg-kmp-jvm-$VERSION.pom" \
             || { echo "FAIL: aggregate JVM POM missing"; exit 1; }
           grep -q "ffmpeg-kmp-bridge-jvm" \

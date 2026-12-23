@@ -24,9 +24,9 @@ out/
 gradle/gradle-daemon-jvm.properties
 
 # Test outputs written by the integration tests
-ffmpeg-kmp-test-*.ts
-ffmpeg-kmp-integration-*.ts
-ffmpeg-format-test-*.ts
+ffmpeg-kmp-test-*
+ffmpeg-kmp-integration-*
+ffmpeg-format-test-*
 
 # Example recordings
 examples/ffmpeg-core/*.mp4

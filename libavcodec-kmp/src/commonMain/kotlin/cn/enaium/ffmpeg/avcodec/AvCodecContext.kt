@@ -13,6 +13,8 @@ import cn.enaium.ffmpeg.avutil.AvDictionary
 import cn.enaium.ffmpeg.avutil.AvError
 import cn.enaium.ffmpeg.avutil.AvException
 import cn.enaium.ffmpeg.avutil.AvFrame
+import cn.enaium.ffmpeg.avutil.AvHWDeviceContext
+import cn.enaium.ffmpeg.avutil.AvHWFrameContext
 import cn.enaium.ffmpeg.avutil.AvRational
 import cn.enaium.ffmpeg.native.FFmpegNative
 
@@ -116,6 +118,23 @@ public class AvCodecContext private constructor(handle: Long) : AutoCloseable {
         AvError.check(FFmpegNative.avctxSetExtradata(handle, data), "avctx_set_extradata")
     }
 
+    /** ASS/subtitle header used by ASS-based subtitle encoders. */
+    public var subtitleHeader: ByteArray?
+        get() {
+            val size = FFmpegNative.avctxSubtitleHeaderSize(handle)
+            if (size <= 0) return null
+            val out = ByteArray(size)
+            val copied = FFmpegNative.avctxCopySubtitleHeader(handle, out)
+            if (copied < 0) throw AvException("subtitle_header copy failed", copied)
+            return if (copied == size) out else out.copyOf(copied)
+        }
+        set(value) {
+            AvError.check(
+                FFmpegNative.avctxSetSubtitleHeader(handle, value ?: ByteArray(0)),
+                "AVCodecContext.subtitle_header",
+            )
+        }
+
     public fun open(codec: AvCodec? = null, options: AvDictionary? = null) {
         AvError.check(
             FFmpegNative.avctxOpen2(handle, codec?.handle ?: 0L, options?.handle ?: 0L),
@@ -171,6 +190,42 @@ public class AvCodecContext private constructor(handle: Long) : AutoCloseable {
 
     public fun flush() {
         FFmpegNative.avctxFlush(handle)
+    }
+
+    /** `avcodec_decode_subtitle2`; returns `null` when no subtitle is produced. */
+    public fun decodeSubtitle(packet: AvPacket? = null): AvSubtitle? =
+        AvSubtitle.decode(this, packet)
+
+    /** `avcodec_encode_subtitle`. */
+    public fun encodeSubtitle(subtitle: AvSubtitle, capacity: Int = 64 * 1024): ByteArray =
+        subtitle.encode(this, capacity)
+
+    /** Attaches a hardware device context (`avctx.hw_device_ctx`). */
+    public fun setHwDeviceContext(context: AvHWDeviceContext?) {
+        AvError.check(
+            FFmpegNative.avctxSetHwDeviceCtx(handle, context?.handle ?: 0L),
+            "AVCodecContext.hw_device_ctx",
+        )
+    }
+
+    /** Returns a new reference to the hardware device context, or `null`. */
+    public fun hwDeviceContext(): AvHWDeviceContext? {
+        val ref = FFmpegNative.avctxGetHwDeviceCtx(handle)
+        return if (ref == 0L) null else AvHWDeviceContext(ref)
+    }
+
+    /** Attaches a hardware frames context (`avctx.hw_frames_ctx`). */
+    public fun setHwFramesContext(context: AvHWFrameContext?) {
+        AvError.check(
+            FFmpegNative.avctxSetHwFramesCtx(handle, context?.handle ?: 0L),
+            "AVCodecContext.hw_frames_ctx",
+        )
+    }
+
+    /** Returns a new reference to the hardware frames context, or `null`. */
+    public fun hwFramesContext(): AvHWFrameContext? {
+        val ref = FFmpegNative.avctxGetHwFramesCtx(handle)
+        return if (ref == 0L) null else AvHWFrameContext(ref)
     }
 
     /** Copies the current configuration into a new [AvCodecParameters]. */
