@@ -113,8 +113,16 @@ fun pkgConfigAtLeast(name: String, version: String): Boolean = try {
     false
 }
 
+fun pkgConfigVariable(name: String, variable: String): String? = try {
+    val process = ProcessBuilder("pkg-config", "--variable=$variable", name).start()
+    val output = process.inputStream.bufferedReader().use { it.readText() }.trim()
+    if (process.waitFor() == 0 && output.isNotEmpty()) output else null
+} catch (_: Exception) {
+    null
+}
+
 fun linuxVaapiSupport(targetArch: String): List<String> {
-    if (ffmpegVaapiPreference == "false" || !hostOs.isLinux) return emptyList()
+    if (ffmpegVaapiPreference != "true" || !hostOs.isLinux) return emptyList()
     val nativeTarget = when (targetArch) {
         "x86_64" -> hostIsX64
         "aarch64" -> hostIsArm64
@@ -620,6 +628,7 @@ kotlin {
                     val configLines = if (configMak.isFile) configMak.readLines() else emptyList()
                     val vaapiLibraries = buildList {
                         if ("CONFIG_VAAPI=yes" in configLines) {
+                            pkgConfigVariable("libva", "libdir")?.let { add("-L$it") }
                             if ("HAVE_VAAPI_DRM=yes" in configLines) add("-lva-drm")
                             add("-lva")
                         }

@@ -114,16 +114,16 @@ disables the default hardware-acceleration probes:
 - Windows (MinGW): `--enable-d3d11va --enable-d3d12va --enable-dxva2`; FFmpeg
   loads D3D/DXGI entry points dynamically. Hardware types are asserted by the
   Windows JVM tests.
-- Linux native builds (host architecture matches the target): automatically
-  add `--enable-vaapi` when `pkg-config` finds `libva >= 0.35.0` and
-  `libva-drm`; the cinterop def is generated from the final FFmpeg
-  `ffbuild/config.mak`, adding `-lva-drm -lva` only when those components were
-  actually enabled. Pass `-Pffmpeg.vaapi=false` to force software-only build;
-  CI installs `libva-dev`. Cross-compiled Linux targets stay on software
-  acceleration unless built on a matching-architecture host with target libs.
-  VAAPI artifacts link the shared `libva-drm`/`libva` libraries, so JVM
-  consumers need the runtime packages and Kotlin/Native consumers need the
-  development packages.
+- Linux VAAPI is opt-in with `-Pffmpeg.vaapi=true` on native-architecture Linux
+  builds (host arch matches target) when `pkg-config` finds `libva >= 0.35.0`
+  and `libva-drm`. The cinterop def is generated from the final FFmpeg
+  `ffbuild/config.mak`, adding `-L<libva libdir>` plus `-lva`/`-lva-drm` only
+  when those components were actually enabled, and CI does not install
+  `libva-dev`. VAAPI artifacts link the shared libraries, so JVM consumers
+  need runtime `libva2`/`libva-drm2` and Kotlin/Native consumers need
+  `libva-dev`/`libva-drm` development packages. Default Linux artifacts are
+  software-only and self-contained; cross-compiled `linuxArm64` stays
+  software-only unless built on an arm64 Linux host with those packages.
 
 Web targets have no hardware acceleration backend.
 

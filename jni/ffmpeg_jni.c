@@ -1277,7 +1277,8 @@ JNIEXPORT jint JNICALL JNI_FN(parserParse)(JNIEnv *env, jobject self, jlong pars
     if (out_bytes) (*env)->ReleaseByteArrayElements(env, out, out_bytes, 0);
     if (data_bytes) (*env)->ReleaseByteArrayElements(env, data, data_bytes, JNI_ABORT);
     if (consumed) {
-        (*env)->SetIntArrayRegion(env, consumed, 0, 1, &consumed_value);
+        jint jni_consumed = (jint)consumed_value;
+        (*env)->SetIntArrayRegion(env, consumed, 0, 1, &jni_consumed);
     }
     return result;
 }
