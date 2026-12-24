@@ -97,9 +97,35 @@ one artifact per Kotlin target. Device/simulator tests are link-only.
 
 macOS builds enable `avfoundation`; Windows builds enable `dshow`. Both come
 from FFmpeg itself. FFmpeg is configured with `--disable-autodetect`, so no
-external libraries (x264, OpenSSL, zlib, …) are linked and the example only
-offers LGPL-compatible filters (`hflip`, `vflip`, `negate`, `gblur`, `hue`,
-`edgedetect`; GPL-only `boxblur`/`eq` are not compiled).
+optional codec or cryptography libraries (x264, OpenSSL, zlib, …) are linked
+and the example only offers LGPL-compatible filters (`hflip`, `vflip`,
+`negate`, `gblur`, `hue`, `edgedetect`; GPL-only `boxblur`/`eq` are not
+compiled).
+
+Hardware acceleration is explicitly enabled because `--disable-autodetect`
+disables the default hardware-acceleration probes:
+
+- macOS, iOS and tvOS: `--enable-videotoolbox`; link `VideoToolbox` and
+  `CoreServices` frameworks (watchOS has no VideoToolbox).
+- Android and Android Native: `--enable-jni --enable-mediacodec`; link
+  `-landroid -lmediandk -ldl`. The Android JVM JNI library registers its
+  `JavaVM` with FFmpeg from `JNI_OnLoad`; Android Native has no JVM and uses
+  FFmpeg's NDK MediaCodec fallback.
+- Windows (MinGW): `--enable-d3d11va --enable-d3d12va --enable-dxva2`; FFmpeg
+  loads D3D/DXGI entry points dynamically. Hardware types are asserted by the
+  Windows JVM tests.
+- Linux native builds (host architecture matches the target): automatically
+  add `--enable-vaapi` when `pkg-config` finds `libva >= 0.35.0` and
+  `libva-drm`; the cinterop def is generated from the final FFmpeg
+  `ffbuild/config.mak`, adding `-lva-drm -lva` only when those components were
+  actually enabled. Pass `-Pffmpeg.vaapi=false` to force software-only build;
+  CI installs `libva-dev`. Cross-compiled Linux targets stay on software
+  acceleration unless built on a matching-architecture host with target libs.
+  VAAPI artifacts link the shared `libva-drm`/`libva` libraries, so JVM
+  consumers need the runtime packages and Kotlin/Native consumers need the
+  development packages.
+
+Web targets have no hardware acceleration backend.
 
 ### Web runtime
 
@@ -321,9 +347,11 @@ until Maven Central propagation is verified.
   macOS Native, JS Node and Wasm Node.
 - P2 coverage (MD5/SHA/SHA512/HMAC/CRC/Adler32/Base64/AES/file mapping,
   hardware contexts, subtitles, programs/chapters/stream groups) lives in
-  `AvP2Test`, `AvSubtitleTest` and `AvFormatP2Test`. The portable FFmpeg build
-  keeps hardware device implementations disabled, so hardware type discovery
-  works while device allocation/creation reports `ENOSYS` errors.
+  `AvP2Test`, `AvSubtitleTest` and `AvFormatP2Test`. Platform hardware
+  accelerator device implementations are compiled in where the target
+  supports them; `AvHardwareTest` checks the corresponding codecs, and
+  `AvP2Test.platformHardwareDevice` opens a VideoToolbox device on Apple
+  targets.
 - Subtitle encoders require `AvCodecContext.subtitleHeader` and
   `timeBase`; the shim stores an owned copy of the header and frees it with
   the context.

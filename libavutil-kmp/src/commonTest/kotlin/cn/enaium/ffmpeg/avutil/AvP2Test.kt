@@ -113,6 +113,15 @@ class AvP2Test {
         assertFailsWith<AvException> { AvFile.map("ffmpeg-kmp-missing-file") }
     }
 
+    @Test
+    fun platformHardwareDevice() {
+        if (AvHWDeviceType.VIDEOTOOLBOX in AvHWDeviceType.all()) {
+            AvHWDeviceContext.create(AvHWDeviceType.VIDEOTOOLBOX).use { context ->
+                assertEquals(AvHWDeviceType.VIDEOTOOLBOX, context.type)
+            }
+        }
+    }
+
     private fun hexToBytes(value: String): ByteArray =
         ByteArray(value.length / 2) { index ->
             value.substring(index * 2, index * 2 + 2).toInt(16).toByte()

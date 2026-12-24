@@ -40,6 +40,9 @@ int fcntl64(int fd, int cmd, ...) {
 
 #include <libavcodec/avcodec.h>
 #include <libavcodec/bsf.h>
+#if defined(__ANDROID__)
+#include <libavcodec/jni.h>
+#endif
 #include <libavdevice/avdevice.h>
 #include <libavfilter/avfilter.h>
 #include <libavfilter/buffersink.h>
@@ -138,6 +141,12 @@ enum {
 };
 
 static _Thread_local int fk_last_error_value = 0;
+
+#if defined(__ANDROID__)
+int fk_jni_set_java_vm(void *vm) {
+    return av_jni_set_java_vm(vm, NULL);
+}
+#endif
 
 static void fk_set_last_error(int error) { fk_last_error_value = error; }
 

@@ -34,6 +34,16 @@ static jstring new_string(JNIEnv *env, const char *value) {
     return value ? (*env)->NewStringUTF(env, value) : NULL;
 }
 
+#if defined(__ANDROID__)
+int fk_jni_set_java_vm(void *vm);
+
+JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved) {
+    (void)reserved;
+    if (vm) fk_jni_set_java_vm(vm);
+    return JNI_VERSION_1_6;
+}
+#endif
+
 /* ==================== Custom AVIO callbacks ==================== */
 
 typedef struct fk_avio_jni {

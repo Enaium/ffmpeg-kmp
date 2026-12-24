@@ -96,6 +96,38 @@ val appleSdkPaths: Map<String, String> by lazy {
     }.toMap()
 }
 
+val hostArch = System.getProperty("os.arch").lowercase()
+val hostIsX64 = hostArch in listOf("amd64", "x86_64", "x64")
+val hostIsArm64 = hostArch in listOf("aarch64", "arm64")
+val ffmpegVaapiPreference = providers.gradleProperty("ffmpeg.vaapi").orNull?.lowercase()
+
+fun pkgConfigAvailable(name: String): Boolean = try {
+    ProcessBuilder("pkg-config", "--exists", name).start().waitFor() == 0
+} catch (_: Exception) {
+    false
+}
+
+fun pkgConfigAtLeast(name: String, version: String): Boolean = try {
+    ProcessBuilder("pkg-config", "--atleast-version=$version", name).start().waitFor() == 0
+} catch (_: Exception) {
+    false
+}
+
+fun linuxVaapiSupport(targetArch: String): List<String> {
+    if (ffmpegVaapiPreference == "false" || !hostOs.isLinux) return emptyList()
+    val nativeTarget = when (targetArch) {
+        "x86_64" -> hostIsX64
+        "aarch64" -> hostIsArm64
+        else -> false
+    }
+    if (!nativeTarget || !pkgConfigAtLeast("libva", "0.35.0") ||
+        !pkgConfigAvailable("libva-drm")
+    ) {
+        return emptyList()
+    }
+    return listOf("--enable-vaapi")
+}
+
 fun canBuildNativeTarget(targetName: String): Boolean = when {
     hostOs.isMacOsX && targetName.startsWith("macos") -> true
     hostOs.isMacOsX && targetName in appleTargetSdks ->
@@ -157,6 +189,7 @@ val ffmpegTargets = buildList {
                     "--cc=clang",
                     "--cxx=clang++",
                     "--enable-avfoundation",
+                    "--enable-videotoolbox",
                 ),
             listOf("-DCMAKE_OSX_ARCHITECTURES=arm64"),
             hostOs.isMacOsX,
@@ -175,6 +208,7 @@ val ffmpegTargets = buildList {
                     "--extra-cflags=-arch x86_64",
                     "--extra-ldflags=-arch x86_64",
                     "--enable-avfoundation",
+                    "--enable-videotoolbox",
                 ),
             listOf("-DCMAKE_OSX_ARCHITECTURES=x86_64"),
             hostOs.isMacOsX,
@@ -211,6 +245,9 @@ val ffmpegTargets = buildList {
             add("--extra-cflags=$targetFlags")
             add("--extra-ldflags=$targetFlags")
             if (enableAvfoundation) add("--enable-avfoundation")
+            if (sdk != "watchos" && sdk != "watchsimulator") {
+                add("--enable-videotoolbox")
+            }
         }
         val cmakeArgs = buildList {
             add("-DCMAKE_C_FLAGS=$targetFlags")
@@ -233,8 +270,7 @@ val ffmpegTargets = buildList {
     add(appleTarget("watchosSimulatorArm64", "watchsimulator", "arm64", "arm64-apple-watchos7.0-simulator", "-mwatchos-simulator-version-min=7.0", "arm64", false))
 
     // Linux
-    val hostIsX64 = System.getProperty("os.arch").lowercase() in
-        listOf("amd64", "x86_64", "x64")
+    val linuxX64HardwareArgs = linuxVaapiSupport("x86_64")
     val linuxX64Args = buildList {
         addAll(
             commonConfigureArgs(
@@ -243,6 +279,7 @@ val ffmpegTargets = buildList {
         )
         add("--target-os=linux")
         add("--arch=x86_64")
+        addAll(linuxX64HardwareArgs)
         // Kotlin/Native's Linux sysroot has no libmvec; keep gcc from
         // vectorising log/atan2 into calls to it.
         add("--extra-cflags=-fno-tree-vectorize")
@@ -277,6 +314,7 @@ val ffmpegTargets = buildList {
                 (hostIsX64 || hasExecutable("x86_64-linux-gnu-gcc")),
         ),
     )
+    val linuxArm64HardwareArgs = linuxVaapiSupport("aarch64")
     val linuxArm64Args = buildList {
         addAll(
             commonConfigureArgs(
@@ -285,6 +323,7 @@ val ffmpegTargets = buildList {
         )
         add("--target-os=linux")
         add("--arch=aarch64")
+        addAll(linuxArm64HardwareArgs)
         // See the linuxX64 comment: this also disables outlined atomics, whose
         // helpers are missing from Kotlin/Native's older aarch64 sysroot.
         add("--extra-cflags=-fno-tree-vectorize -mno-outline-atomics")
@@ -316,8 +355,7 @@ val ffmpegTargets = buildList {
             linuxArm64Args,
             linuxArm64CmakeArgs,
             hostOs.isLinux &&
-                (System.getProperty("os.arch").lowercase() in listOf("aarch64", "arm64") ||
-                    hasExecutable("aarch64-linux-gnu-gcc")),
+                (hostIsArm64 || hasExecutable("aarch64-linux-gnu-gcc")),
         ),
     )
 
@@ -341,6 +379,9 @@ val ffmpegTargets = buildList {
         }
         add("--enable-indev=dshow")
         add("--disable-iconv")
+        add("--enable-d3d11va")
+        add("--enable-d3d12va")
+        add("--enable-dxva2")
     }
     val msysMake = listOf(
         File("C:/mingw64/bin/make.exe"),
@@ -397,6 +438,8 @@ val ffmpegTargets = buildList {
                 if (abi == "armeabi-v7a") add("--cpu=armv7-a")
                 add("--cc=$cc")
                 add("--cxx=$cxx")
+                add("--enable-jni")
+                add("--enable-mediacodec")
                 add("--ar=${toolchainBin.resolve("llvm-ar").absolutePath}")
                 add("--ranlib=${toolchainBin.resolve("llvm-ranlib").absolutePath}")
                 add("--strip=${toolchainBin.resolve("llvm-strip").absolutePath}")
@@ -554,9 +597,56 @@ kotlin {
     targets.withType<KotlinNativeTarget>().configureEach {
         val targetName = name
         val canBuild = canBuildNativeTarget(targetName)
+        val baseDefFile = project.file("src/nativeInterop/cinterop/ffmpeg_kmp.def")
+        val linuxTargetKey = when (targetName) {
+            "linuxX64" -> "linux_x64"
+            "linuxArm64" -> "linux_arm64"
+            else -> null
+        }
+        val cinteropDefFile = if (linuxTargetKey == null) {
+            baseDefFile
+        } else {
+            val generated = layout.buildDirectory
+                .file("generated/cinterop/$targetName/ffmpeg_kmp.def")
+                .get()
+                .asFile
+            val generateDef = tasks.register("generateFfmpegKmpDef_$targetName") {
+                dependsOn(ffmpegBuildTasks.getValue(targetName))
+                inputs.file(baseDefFile)
+                outputs.file(generated)
+                outputs.upToDateWhen { false }
+                doLast {
+                    val configMak = ffmpegBuildDir(targetName).resolve("ffbuild/config.mak")
+                    val configLines = if (configMak.isFile) configMak.readLines() else emptyList()
+                    val vaapiLibraries = buildList {
+                        if ("CONFIG_VAAPI=yes" in configLines) {
+                            if ("HAVE_VAAPI_DRM=yes" in configLines) add("-lva-drm")
+                            add("-lva")
+                        }
+                    }
+                    val lines = baseDefFile.readLines().map { line ->
+                        if (vaapiLibraries.isNotEmpty() &&
+                            line.startsWith("linkerOpts.$linuxTargetKey =")
+                        ) {
+                            "$line ${vaapiLibraries.joinToString(" ")}"
+                        } else {
+                            line
+                        }
+                    }
+                    generated.parentFile.mkdirs()
+                    generated.writeText(lines.joinToString("\n") + "\n")
+                }
+            }
+            tasks.matching {
+                it.name.startsWith("cinterop") &&
+                    it.name.lowercase().contains("ffmpeg_kmp") &&
+                    it.name.endsWith(targetName.replaceFirstChar { c -> c.uppercase() })
+            }.configureEach { dependsOn(generateDef) }
+            generated
+        }
         compilations.getByName("main") {
             cinterops.create("ffmpeg_kmp") {
-                defFile(project.file("src/nativeInterop/cinterop/ffmpeg_kmp.def"))
+                defFile(cinteropDefFile)
                 includeDirs(
                     project.file("src/nativeInterop/cinterop"),
                     jniDir.resolve("include"),
@@ -680,6 +770,7 @@ fun registerNativeArchive(target: FFmpegTarget) {
         inputs.file(jniDir.resolve("include/ffmpeg_kmp.h"))
         inputs.file(jniDir.resolve("CMakeLists.txt"))
         inputs.file(jniDir.resolve("merge_archives.cmake"))
+        inputs.file(ffmpegBuildDir.resolve("ffbuild/config.mak")).optional()
         outputs.file(archive)
     }
 

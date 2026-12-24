@@ -10,29 +10,35 @@ linkerOpts.mingw_x64 = -lm -lws2_32 -lbcrypt -lsecur32 -lncrypt -lcrypt32 -lole3
 linkerOpts.macos_x64 = -lm \
     -framework CoreFoundation -framework CoreVideo -framework CoreMedia \
     -framework AVFoundation -framework CoreGraphics -framework ApplicationServices \
-    -framework IOKit -framework Foundation
+    -framework IOKit -framework Foundation -framework VideoToolbox -framework CoreServices
 linkerOpts.macos_arm64 = -lm \
     -framework CoreFoundation -framework CoreVideo -framework CoreMedia \
     -framework AVFoundation -framework CoreGraphics -framework ApplicationServices \
-    -framework IOKit -framework Foundation
+    -framework IOKit -framework Foundation -framework VideoToolbox -framework CoreServices
 linkerOpts.ios_arm64 = -lm \
     -framework CoreFoundation -framework CoreVideo -framework CoreMedia \
-    -framework AVFoundation -framework CoreGraphics -framework Foundation
+    -framework AVFoundation -framework CoreGraphics -framework Foundation \
+    -framework VideoToolbox -framework CoreServices
 linkerOpts.ios_x64 = -lm \
     -framework CoreFoundation -framework CoreVideo -framework CoreMedia \
-    -framework AVFoundation -framework CoreGraphics -framework Foundation
+    -framework AVFoundation -framework CoreGraphics -framework Foundation \
+    -framework VideoToolbox -framework CoreServices
 linkerOpts.ios_simulator_arm64 = -lm \
     -framework CoreFoundation -framework CoreVideo -framework CoreMedia \
-    -framework AVFoundation -framework CoreGraphics -framework Foundation
+    -framework AVFoundation -framework CoreGraphics -framework Foundation \
+    -framework VideoToolbox -framework CoreServices
 linkerOpts.tvos_arm64 = -lm \
     -framework CoreFoundation -framework CoreVideo -framework CoreMedia \
-    -framework AVFoundation -framework CoreGraphics -framework Foundation
+    -framework AVFoundation -framework CoreGraphics -framework Foundation \
+    -framework VideoToolbox -framework CoreServices
 linkerOpts.tvos_x64 = -lm \
     -framework CoreFoundation -framework CoreVideo -framework CoreMedia \
-    -framework AVFoundation -framework CoreGraphics -framework Foundation
+    -framework AVFoundation -framework CoreGraphics -framework Foundation \
+    -framework VideoToolbox -framework CoreServices
 linkerOpts.tvos_simulator_arm64 = -lm \
     -framework CoreFoundation -framework CoreVideo -framework CoreMedia \
-    -framework AVFoundation -framework CoreGraphics -framework Foundation
+    -framework AVFoundation -framework CoreGraphics -framework Foundation \
+    -framework VideoToolbox -framework CoreServices
 linkerOpts.watchos_arm64 = -lm \
     -framework CoreFoundation -framework CoreVideo -framework CoreMedia \
     -framework CoreGraphics -framework Foundation
@@ -45,7 +51,7 @@ linkerOpts.watchos_x64 = -lm \
 linkerOpts.watchos_simulator_arm64 = -lm \
     -framework CoreFoundation -framework CoreVideo -framework CoreMedia \
     -framework CoreGraphics -framework Foundation
-linkerOpts.android_arm64 = -lm -llog
-linkerOpts.android_arm32 = -lm -llog
-linkerOpts.android_x64 = -lm -llog
-linkerOpts.android_x86 = -lm -llog
+linkerOpts.android_arm64 = -lm -llog -landroid -lmediandk -ldl
+linkerOpts.android_arm32 = -lm -llog -landroid -lmediandk -ldl
+linkerOpts.android_x64 = -lm -llog -landroid -lmediandk -ldl
+linkerOpts.android_x86 = -lm -llog -landroid -lmediandk -ldl

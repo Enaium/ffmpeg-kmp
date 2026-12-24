@@ -76,6 +76,13 @@ if(APPLE)
     "-framework IOKit"
     "-framework Foundation"
   )
+  # VideoToolbox is unavailable on watchOS; the other Apple SDKs ship it.
+  if(NOT CMAKE_OSX_SYSROOT MATCHES "[Ww]atch")
+    list(APPEND FFMPEG_PLATFORM_LIBS
+      "-framework VideoToolbox"
+      "-framework CoreServices"
+    )
+  endif()
 elseif(WIN32)
   set(FFMPEG_PLATFORM_LIBS
     "-lm"
@@ -96,10 +103,19 @@ elseif(WIN32)
     "-lwinpthread"
   )
 elseif(ANDROID)
-  set(FFMPEG_PLATFORM_LIBS "-lm" "-llog")
+  set(FFMPEG_PLATFORM_LIBS "-lm" "-llog" "-landroid" "-lmediandk" "-ldl")
 else()
   find_package(Threads REQUIRED)
   set(FFMPEG_PLATFORM_LIBS "${CMAKE_DL_LIBS}" "m" Threads::Threads)
+  if(EXISTS "${FFMPEG_BUILD_DIR}/ffbuild/config.mak")
+    file(STRINGS "${FFMPEG_BUILD_DIR}/ffbuild/config.mak" FFMPEG_CONFIG_MAK)
+    if("CONFIG_VAAPI=yes" IN_LIST FFMPEG_CONFIG_MAK)
+      if("HAVE_VAAPI_DRM=yes" IN_LIST FFMPEG_CONFIG_MAK)
+        list(APPEND FFMPEG_PLATFORM_LIBS "-lva-drm")
+      endif()
+      list(APPEND FFMPEG_PLATFORM_LIBS "-lva")
+    endif()
+  endif()
 endif()
 
 if(BUILD_JNI)
