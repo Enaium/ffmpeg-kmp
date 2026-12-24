@@ -632,6 +632,9 @@ kotlin {
                             pkgConfigVariable("libva", "libdir")?.let { add("-L$it") }
                             if ("HAVE_VAAPI_DRM=yes" in configLines) add("-lva-drm")
                             add("-lva")
+                            // K/N's sysroot targets an older glibc than modern libva.
+                            // Let the runtime loader resolve libva's own libc symbols.
+                            add("--allow-shlib-undefined")
                         }
                     }
                     val lines = baseDefFile.readLines().map { line ->
