@@ -53,13 +53,16 @@ includes `dshow`.
 
 Hardware acceleration is enabled per platform: VideoToolbox on macOS, iOS and
 tvOS (not watchOS); MediaCodec on Android and Android Native; D3D11VA, D3D12VA
-and DXVA2 on Windows. Linux VAAPI is opt-in and native-architecture only:
-install `pkg-config`, `libva-dev` and `libva-drm`, then build with
-`-Pffmpeg.vaapi=true`. VAAPI-enabled Linux artifacts link `libva-drm`/`libva`
-and require those packages when linking Kotlin/Native binaries and at runtime
-for JNI; default Linux artifacts remain software-only. WebAssembly has no
-hardware acceleration backend. Use `AvHWDeviceType.all()` to query the
-compiled device types and `AvHWDeviceContext.create(...)` to open one.
+and DXVA2 on Windows. Native-architecture Linux builds enable VAAPI when
+`pkg-config` finds `libva >= 0.35` and `libva-drm` (CI installs `libva-dev`);
+pass `-Pffmpeg.vaapi=false` to force software-only Linux artifacts.
+VAAPI-enabled Linux artifacts link `libva-drm`/`libva`, so JVM consumers need
+the runtime packages (`libva2`/`libva-drm2`) and Kotlin/Native consumers need
+the development packages (`libva-dev`/`libva-drm`) when linking. Cross-compiled
+`linuxArm64` stays software-only unless built on an arm64 Linux host with
+those packages. WebAssembly has no hardware acceleration backend. Use
+`AvHWDeviceType.all()` to query the compiled device types and
+`AvHWDeviceContext.create(...)` to open one.
 
 ### Web targets
 

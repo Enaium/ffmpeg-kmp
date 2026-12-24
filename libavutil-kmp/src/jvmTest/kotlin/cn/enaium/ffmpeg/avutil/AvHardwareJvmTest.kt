@@ -25,5 +25,8 @@ class AvHardwareJvmTest {
             assertTrue(AvHWDeviceType.D3D12VA in types)
             assertTrue(AvHWDeviceType.DXVA2 in types)
         }
+        if (os.contains("linux") && System.getenv("CI") == "true") {
+            assertTrue(AvHWDeviceType.VAAPI in types)
+        }
     }
 }

@@ -122,7 +122,7 @@ fun pkgConfigVariable(name: String, variable: String): String? = try {
 }
 
 fun linuxVaapiSupport(targetArch: String): List<String> {
-    if (ffmpegVaapiPreference != "true" || !hostOs.isLinux) return emptyList()
+    if (ffmpegVaapiPreference == "false" || !hostOs.isLinux) return emptyList()
     val nativeTarget = when (targetArch) {
         "x86_64" -> hostIsX64
         "aarch64" -> hostIsArm64
