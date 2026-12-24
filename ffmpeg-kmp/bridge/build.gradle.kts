@@ -387,6 +387,7 @@ val ffmpegTargets = buildList {
         }
         add("--enable-indev=dshow")
         add("--disable-iconv")
+        add("--disable-filter=gfxcapture")
         add("--enable-d3d11va")
         add("--enable-d3d12va")
         add("--enable-dxva2")

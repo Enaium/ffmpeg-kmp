@@ -101,7 +101,6 @@ elseif(WIN32)
     "-lgdi32"
     "-lavicap32"
     "-lwinpthread"
-    "-lstdc++"
   )
 elseif(ANDROID)
   set(FFMPEG_PLATFORM_LIBS "-lm" "-llog" "-landroid" "-lmediandk" "-ldl")
