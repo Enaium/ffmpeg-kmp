@@ -93,6 +93,8 @@ elseif(WIN32)
     "-lcrypt32"
     "-lole32"
     "-loleaut32"
+    "-lmfplat"
+    "-lmfuuid"
     "-lstrmiids"
     "-luuid"
     "-lshlwapi"

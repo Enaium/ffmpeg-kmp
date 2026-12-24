@@ -9,6 +9,7 @@
 
 package cn.enaium.ffmpeg.example
 
+import cn.enaium.ffmpeg.example.core.CodecMode
 import cn.enaium.ffmpeg.example.core.DEFAULT_BITRATE_KBPS
 import cn.enaium.ffmpeg.example.core.DemoOptions
 import cn.enaium.ffmpeg.example.core.FilterPreset
@@ -23,6 +24,7 @@ private fun parseOptions(args: Array<String>): DemoOptions {
     var height = 480
     var frameRate = 30
     var bitrateKbps = DEFAULT_BITRATE_KBPS
+    var codecMode = CodecMode.HARDWARE
     var filter = FilterPreset.NONE
     var scalePercent = 100
     var container = RecordingFormat.MP4
@@ -49,6 +51,8 @@ private fun parseOptions(args: Array<String>): DemoOptions {
             arg.startsWith("--fps=") -> frameRate = arg.substringAfter('=').toIntOrNull() ?: frameRate
             arg == "--bitrate" -> bitrateKbps = value()?.toIntOrNull() ?: bitrateKbps
             arg.startsWith("--bitrate=") -> bitrateKbps = arg.substringAfter('=').toIntOrNull() ?: bitrateKbps
+            arg == "--codec" -> codecMode = CodecMode.parse(value())
+            arg.startsWith("--codec=") -> codecMode = CodecMode.parse(arg.substringAfter('='))
             arg == "--filter" -> filter = FilterPreset.parse(value())
             arg.startsWith("--filter=") -> filter = FilterPreset.parse(arg.substringAfter('='))
             arg == "--scale" -> scalePercent = value()?.removeSuffix("%")?.toIntOrNull() ?: scalePercent
@@ -81,6 +85,7 @@ private fun parseOptions(args: Array<String>): DemoOptions {
         height = height,
         frameRate = frameRate,
         bitrateKbps = bitrateKbps,
+        codecMode = codecMode,
         filter = filter,
         scalePercent = scalePercent,
         container = container,

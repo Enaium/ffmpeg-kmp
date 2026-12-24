@@ -59,11 +59,14 @@ class FFmpegPipelineTest {
                     PipelineSettings(filter = FilterPreset.NEGATE, scalePercent = 50, record = false),
                 )
             }
-            val output = pipeline.process(
-                pattern.next(),
-                PipelineSettings(filter = FilterPreset.GBLUR, scalePercent = 50, record = true),
-            )
-            assertTrue(output.filtered == null || output.filtered!!.width == 48)
+            val settings = PipelineSettings(filter = FilterPreset.GBLUR, scalePercent = 50, record = true)
+            var output = pipeline.process(pattern.next(), settings)
+            // Hardware encoders can buffer several frames before the first packet.
+            for (attempt in 0 until 12) {
+                if (output.stats.encodedFrames > 0L) break
+                output = pipeline.process(pattern.next(), settings)
+            }
+            assertTrue(output.filtered == null || output.filtered?.width == 48)
             assertTrue(output.stats.encodedFrames > 0)
         }
     }
@@ -93,10 +96,13 @@ class FFmpegPipelineTest {
     fun noFilterAndFullScale() {
         val pattern = TestPattern(64, 48)
         FFmpegPipeline(frameRate = 30, bitrateKbps = 400).use { pipeline ->
-            val output = pipeline.process(
-                pattern.next(),
-                PipelineSettings(filter = FilterPreset.NONE, scalePercent = 100),
-            )
+            val settings = PipelineSettings(filter = FilterPreset.NONE, scalePercent = 100)
+            var output = pipeline.process(pattern.next(), settings)
+            // Hardware encoders can buffer several frames before the first packet.
+            for (attempt in 0 until 12) {
+                if (output.stats.encodedFrames > 0L) break
+                output = pipeline.process(pattern.next(), settings)
+            }
             assertTrue(output.camera.width == 64)
             assertTrue(output.camera.height == 48)
             assertTrue(output.stats.encodedFrames > 0)

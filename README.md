@@ -53,7 +53,8 @@ includes `dshow`.
 
 Hardware acceleration is enabled per platform: VideoToolbox on macOS, iOS and
 tvOS (not watchOS); MediaCodec on Android and Android Native; D3D11VA, D3D12VA
-and DXVA2 on Windows. Native-architecture Linux builds enable VAAPI when
+and DXVA2 plus MediaFoundation H.264 encoding on Windows. Native-architecture
+Linux builds enable VAAPI when
 `pkg-config` finds `libva >= 0.35` and `libva-drm` (CI installs `libva-dev`);
 pass `-Pffmpeg.vaapi=false` to force software-only Linux artifacts.
 VAAPI-enabled Linux artifacts link `libva-drm`/`libva`, so JVM consumers need
@@ -397,21 +398,24 @@ The example is a Kotlin Multiplatform camera application, structured like
 | `examples:camera-ffmpeg` | SDL3 + ImGui window for JVM, Kotlin/Native desktop, Android Native and Kotlin/Wasm browser, with live camera/filtered views and controls |
 | `examples:camera-ffmpeg:android` | Android `SDLActivity` app that packages `libmain.so` for all four ABIs |
 
-The runtime pipeline is:
+The runtime pipeline uses hardware H.264 encoding/decoding when the target
+supports it (VideoToolbox, MediaCodec or MediaFoundation) and falls back to
+software MPEG-4 otherwise:
 
 ```
 camera-kmp I420 frame
   -> swscale (scale percentage)
   -> avfilter (none / flip / negate / gaussian blur / hue / edge detect)
-  -> avcodec mpeg4 encoder
+  -> avcodec hardware H.264 encoder (software MPEG-4 fallback)
   -> avformat muxer (optional recording: MP4/Matroska/MOV/MPEG-TS/MPEG-PS/AVI/3GP)
-  -> avcodec mpeg4 decoder
+  -> avcodec hardware H.264 decoder (software MPEG-4 fallback)
   -> swscale RGBA
   -> SDL streaming texture -> ImGui
 ```
 
-The UI exposes resolution, camera/test-pattern source, filter, scale, bitrate,
-a record checkbox and a container/muxer selector. The browser build starts with
+The UI exposes resolution, camera/test-pattern source, a codec mode selector
+(Hardware by default, Software fallback), filter, scale, bitrate, a record
+checkbox and a container/muxer selector. The browser build starts with
 the synthetic pattern; camera capture remains selectable when the page is
 served over HTTPS/localhost. The example only offers filters that exist in an
 LGPL build (`hflip`, `vflip`, `negate`, `gblur`, `hue`, `edgedetect`); GPL-only

@@ -111,9 +111,10 @@ disables the default hardware-acceleration probes:
   `-landroid -lmediandk -ldl`. The Android JVM JNI library registers its
   `JavaVM` with FFmpeg from `JNI_OnLoad`; Android Native has no JVM and uses
   FFmpeg's NDK MediaCodec fallback.
-- Windows (MinGW): `--enable-d3d11va --enable-d3d12va --enable-dxva2`; FFmpeg
-  loads D3D/DXGI entry points dynamically. Hardware types are asserted by the
-  Windows JVM tests.
+- Windows (MinGW): `--enable-mediafoundation --enable-d3d11va
+  --enable-d3d12va --enable-dxva2`; FFmpeg loads D3D/DXGI and MediaFoundation
+  DLLs dynamically and links `mfplat`/`mfuuid`. Hardware types are asserted by
+  the Windows JVM tests.
 - Linux VAAPI is enabled by default on native-architecture Linux builds (host
   arch matches target) when `pkg-config` finds `libva >= 0.35.0` and
   `libva-drm`; pass `-Pffmpeg.vaapi=false` to force software-only artifacts.
@@ -162,8 +163,8 @@ corresponding host toolchains or cross toolchains:
 
 - Android: Android SDK/NDK.
 - Linux cross builds: `aarch64-linux-gnu-gcc` / host compiler.
-- Windows cross builds: `x86_64-w64-mingw32-gcc`; Windows hosts run the
-  configure script through MSYS2/Git Bash.
+- Windows cross builds: `x86_64-w64-mingw32-gcc` on Linux or macOS; Windows
+  hosts run the configure script through MSYS2/Git Bash.
 - Apple targets: Xcode SDKs for iPhoneOS, AppleTVOS and WatchOS.
 - Web: Emscripten (`emconfigure`, `emmake`, `emcc`) and Node.
 

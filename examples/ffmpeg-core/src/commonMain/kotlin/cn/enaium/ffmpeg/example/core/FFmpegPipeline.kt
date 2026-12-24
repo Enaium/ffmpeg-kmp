@@ -17,6 +17,9 @@ import cn.enaium.ffmpeg.AvFilterContext
 import cn.enaium.ffmpeg.AvFilterGraph
 import cn.enaium.ffmpeg.AvFormatContext
 import cn.enaium.ffmpeg.AvFrame
+import cn.enaium.ffmpeg.AvHWDeviceContext
+import cn.enaium.ffmpeg.AvHWDeviceType
+import cn.enaium.ffmpeg.AvHWFrameContext
 import cn.enaium.ffmpeg.AvPacket
 import cn.enaium.ffmpeg.AvPixelFormat
 import cn.enaium.ffmpeg.AvRational
@@ -29,6 +32,7 @@ import kotlin.time.TimeSource
 
 /** Runtime knobs owned by the UI / command line. */
 data class PipelineSettings(
+    val codecMode: CodecMode = CodecMode.HARDWARE,
     val filter: FilterPreset = FilterPreset.NONE,
     val scalePercent: Int = 100,
     val record: Boolean = false,
@@ -54,15 +58,16 @@ class FFmpegPipeline(
     private val frameRate: Int,
     private val bitrateKbps: Int,
 ) : AutoCloseable {
-    private val encoderCodec = AvCodec.encoder("mpeg4")
-    private val decoderCodec = AvCodec.decoder("mpeg4")
-
     private var encoder: AvCodecContext? = null
     private var decoder: AvCodecContext? = null
+    private var hardwareDevice: AvHWDeviceContext? = null
+    private var activePlan: CodecPlan? = null
+    private var hardwareFrameLogged = false
     private var filterGraph: AvFilterGraph? = null
     private var filterSource: AvFilterContext? = null
     private var filterSink: AvFilterContext? = null
     private var scaleContext: SwsContext? = null
+    private var encoderScaleContext: SwsContext? = null
     private val displayContexts = HashMap<DisplayKey, SwsContext>()
     private var recorder: Recorder? = null
     private var recordingBase: String? = null
@@ -98,6 +103,7 @@ class FFmpegPipeline(
             height,
             scaledWidth,
             scaledHeight,
+            settings.codecMode,
             settings.filter,
             settings.record && settings.recordingFormat.globalHeader,
         )
@@ -129,7 +135,18 @@ class FFmpegPipeline(
                 scaled
             }
 
-            encoder!!.sendFrame(filtered)
+            val plan = activePlan
+            val encoderInput = if (plan != null && plan.encoderPixelFormat != AvPixelFormat.YUV420P) {
+                val converted = AvFrame.video(scaledWidth, scaledHeight, plan.encoderPixelFormat).also {
+                    owned += it
+                }
+                encoderScaleContext!!.scale(converted, filtered)
+                converted.pts = frameIndex
+                converted
+            } else {
+                filtered
+            }
+            encoder!!.sendFrame(encoderInput)
             var last: AvFrame? = null
             while (true) {
                 val packet = encoder!!.receivePacket() ?: break
@@ -145,7 +162,7 @@ class FFmpegPipeline(
                     val decoded = decoder!!.receiveFrame() ?: break
                     decodedFrames++
                     last?.close()
-                    last = decoded
+                    last = toSoftwareFrame(decoded)
                 }
             }
 
@@ -176,37 +193,47 @@ class FFmpegPipeline(
         sourceHeight: Int,
         width: Int,
         height: Int,
+        codecMode: CodecMode,
         filter: FilterPreset,
         globalHeader: Boolean,
     ) {
-        val key = PipelineKey(sourceWidth, sourceHeight, width, height, filter, globalHeader)
+        val key = PipelineKey(sourceWidth, sourceHeight, width, height, codecMode, filter, globalHeader)
         if (key == pipelineKey) return
         closePipeline()
 
-        encoder = AvCodecContext.create(encoderCodec).apply {
-            this.width = width
-            this.height = height
-            pixelFormat = AvPixelFormat.YUV420P
-            timeBase = AvRational(1, frameRate)
-            bitRate = bitrateKbps.toLong() * 1000L
-            gopSize = frameRate
-            maxBFrames = 0
-            flags = if (globalHeader) {
-                flags or AvCodecFlag.GLOBAL_HEADER
-            } else {
-                flags and AvCodecFlag.GLOBAL_HEADER.inv()
+        val preferred = preferredPlan(codecMode)
+        val plans = if (preferred.hardware) listOf(preferred, softwarePlan()) else listOf(preferred)
+        var failure: Throwable? = null
+        for (plan in plans) {
+            try {
+                openCodecs(plan, width, height, globalHeader)
+                activePlan = plan
+                println(
+                    "ffmpeg pipeline: encoder=${plan.encoderName}, decoder=${plan.decoderName}, " +
+                        "hardware=${plan.hardware}" +
+                        (plan.decoderDeviceType?.let { ", device=${AvHWDeviceType.name(it)}" } ?: ""),
+                )
+                break
+            } catch (error: Throwable) {
+                failure = error
+                closeCodecs()
             }
-            open()
+        }
+        val selected = activePlan
+        if (selected == null) {
+            throw failure ?: IllegalStateException("failed to open any video codec")
         }
 
-        decoder = AvCodecContext.create(decoderCodec).apply {
-            val parameters = encoder!!.codecParameters()
-            try {
-                applyParameters(parameters)
-            } finally {
-                parameters.close()
-            }
-            open()
+        if (selected.encoderPixelFormat != AvPixelFormat.YUV420P) {
+            encoderScaleContext = SwsContext.create(
+                width,
+                height,
+                AvPixelFormat.YUV420P,
+                width,
+                height,
+                selected.encoderPixelFormat,
+                SwsFlag.BILINEAR,
+            )
         }
 
         scaleContext = SwsContext.create(
@@ -299,6 +326,140 @@ class FFmpegPipeline(
         }
     }
 
+    private fun toSoftwareFrame(frame: AvFrame): AvFrame {
+        val framesContext = frame.hwFramesContext()
+        val formatName = AvPixelFormat.name(frame.format)
+        val hardware = framesContext != null || formatName in HARDWARE_PIX_FORMATS
+        if (framesContext != null) framesContext.close()
+        if (!hardware) return frame
+        val software = AvFrame.create()
+        try {
+            AvHWFrameContext.transferData(software, frame)
+            if (!hardwareFrameLogged) {
+                hardwareFrameLogged = true
+                println(
+                    "ffmpeg pipeline: hardware decoded frame " +
+                        "${formatName ?: frame.format} -> " +
+                        "${AvPixelFormat.name(software.format) ?: software.format}",
+                )
+            }
+            return software
+        } catch (error: Throwable) {
+            software.close()
+            throw error
+        } finally {
+            frame.close()
+        }
+    }
+
+    private fun preferredPlan(codecMode: CodecMode): CodecPlan {
+        if (codecMode == CodecMode.SOFTWARE) return softwarePlan()
+        val types = AvHWDeviceType.all()
+        if (AvHWDeviceType.MEDIACODEC in types) {
+            return CodecPlan("h264_mediacodec", "h264_mediacodec", hardware = true)
+        }
+        if (AvHWDeviceType.VIDEOTOOLBOX in types) {
+            return CodecPlan(
+                encoderName = "h264_videotoolbox",
+                decoderName = "h264",
+                decoderDeviceType = AvHWDeviceType.VIDEOTOOLBOX,
+                hardware = true,
+            )
+        }
+        if (AvCodec.findEncoder("h264_mf") != null) {
+            val device = listOf(
+                AvHWDeviceType.D3D11VA,
+                AvHWDeviceType.D3D12VA,
+                AvHWDeviceType.DXVA2,
+            ).firstOrNull { it in types }
+            if (device != null) {
+                return CodecPlan(
+                    encoderName = "h264_mf",
+                    decoderName = "h264",
+                    decoderDeviceType = device,
+                    encoderOptions = mapOf("hw_encoding" to "1"),
+                    encoderPixelFormat = AvPixelFormat.NV12,
+                    hardware = true,
+                )
+            }
+        }
+        return softwarePlan()
+    }
+
+    private fun softwarePlan(): CodecPlan = CodecPlan("mpeg4", "mpeg4")
+
+    private fun openCodecs(plan: CodecPlan, width: Int, height: Int, globalHeader: Boolean) {
+        val device = plan.decoderDeviceType?.let { AvHWDeviceContext.create(it) }
+        hardwareDevice = device
+        val encoderContext = AvCodecContext.create(AvCodec.encoder(plan.encoderName))
+        try {
+            encoderContext.width = width
+            encoderContext.height = height
+            encoderContext.pixelFormat = plan.encoderPixelFormat
+            if (plan.encoderName == "h264_mf") {
+                // MediaFoundation's Baseline output is not accepted by the
+                // D3D11VA/DXVA2 H.264 decoder profile lists.
+                encoderContext.profile = 77 // AV_PROFILE_H264_MAIN
+            }
+            encoderContext.timeBase = AvRational(1, frameRate)
+            encoderContext.framerate = AvRational(frameRate, 1)
+            encoderContext.bitRate = bitrateKbps.toLong() * 1000L
+            encoderContext.gopSize = frameRate
+            encoderContext.maxBFrames = 0
+            // Hardware encoders need extradata so the matching hardware
+            // decoder can be configured from the stream parameters.
+            encoderContext.flags = if (globalHeader || plan.hardware) {
+                encoderContext.flags or AvCodecFlag.GLOBAL_HEADER
+            } else {
+                encoderContext.flags and AvCodecFlag.GLOBAL_HEADER.inv()
+            }
+            plan.encoderOptions.forEach { (name, value) ->
+                encoderContext.setOption(name, value)
+            }
+            encoderContext.open()
+        } catch (error: Throwable) {
+            encoderContext.close()
+            throw error
+        }
+
+        val parameters = encoderContext.codecParameters()
+        val decoderContext = try {
+            AvCodecContext.create(AvCodec.decoder(plan.decoderName))
+        } catch (error: Throwable) {
+            parameters.close()
+            encoderContext.close()
+            throw error
+        }
+        try {
+            decoderContext.applyParameters(parameters)
+            if (plan.decoderName == "h264_mediacodec") {
+                decoderContext.width = width
+                decoderContext.height = height
+            }
+            if (device != null) decoderContext.setHwDeviceContext(device)
+            decoderContext.open()
+            encoder = encoderContext
+            decoder = decoderContext
+        } catch (error: Throwable) {
+            decoderContext.close()
+            encoderContext.close()
+            throw error
+        } finally {
+            parameters.close()
+        }
+    }
+
+    private fun closeCodecs() {
+        decoder?.close()
+        decoder = null
+        encoder?.close()
+        encoder = null
+        hardwareDevice?.close()
+        hardwareDevice = null
+        activePlan = null
+        hardwareFrameLogged = false
+    }
+
     private fun compactRgba(frame: AvFrame, width: Int, height: Int): ByteArray {
         val stride = frame.linesize(0)
         val plane = frame.copyPlane(0)
@@ -340,11 +501,10 @@ class FFmpegPipeline(
 
         scaleContext?.close()
         scaleContext = null
+        encoderScaleContext?.close()
+        encoderScaleContext = null
 
-        decoder?.close()
-        decoder = null
-        encoder?.close()
-        encoder = null
+        closeCodecs()
 
         pipelineKey = null
         lastDecoded = null
@@ -369,10 +529,7 @@ class FFmpegPipeline(
         recorder = null
         activeRecordingPath = null
 
-        decoder?.close()
-        decoder = null
-        encoder?.close()
-        encoder = null
+        closeCodecs()
 
         filterGraph?.close()
         filterGraph = null
@@ -380,16 +537,28 @@ class FFmpegPipeline(
         filterSink = null
         scaleContext?.close()
         scaleContext = null
+        encoderScaleContext?.close()
+        encoderScaleContext = null
         displayContexts.values.forEach { runCatching { it.close() } }
         displayContexts.clear()
         pipelineKey = null
     }
+
+    private data class CodecPlan(
+        val encoderName: String,
+        val decoderName: String,
+        val decoderDeviceType: Int? = null,
+        val encoderOptions: Map<String, String> = emptyMap(),
+        val encoderPixelFormat: Int = AvPixelFormat.YUV420P,
+        val hardware: Boolean = false,
+    )
 
     private data class PipelineKey(
         val sourceWidth: Int,
         val sourceHeight: Int,
         val width: Int,
         val height: Int,
+        val codecMode: CodecMode,
         val filter: FilterPreset,
         val globalHeader: Boolean,
     )
@@ -443,6 +612,17 @@ class FFmpegPipeline(
     }
 
     private companion object {
+        val HARDWARE_PIX_FORMATS = setOf(
+            "videotoolbox",
+            "videotoolbox_vld",
+            "mediacodec",
+            "d3d11",
+            "d3d11va_vld",
+            "d3d12",
+            "dxva2_vld",
+            "vaapi",
+        )
+
         fun even(value: Int): Int = max(2, value and 1.inv())
     }
 }

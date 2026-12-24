@@ -13,6 +13,7 @@
 )
 
 import cn.enaium.ffmpeg.example.CameraFFmpegDemo
+import cn.enaium.ffmpeg.example.core.CodecMode
 import cn.enaium.ffmpeg.example.core.DEFAULT_BITRATE_KBPS
 import cn.enaium.ffmpeg.example.core.DemoOptions
 import cn.enaium.ffmpeg.example.core.FilterPreset
@@ -43,6 +44,7 @@ fun sdlMain(argc: Int, argv: CPointer<CPointerVar<ByteVar>>?): Int {
         height = env("CAMERA_FFMPEG_HEIGHT")?.toIntOrNull() ?: 480,
         frameRate = env("CAMERA_FFMPEG_FPS")?.toIntOrNull() ?: 30,
         bitrateKbps = env("CAMERA_FFMPEG_BITRATE")?.toIntOrNull() ?: DEFAULT_BITRATE_KBPS,
+        codecMode = CodecMode.parse(env("CAMERA_FFMPEG_CODEC")),
         filter = FilterPreset.parse(env("CAMERA_FFMPEG_FILTER")),
         scalePercent = env("CAMERA_FFMPEG_SCALE")?.removeSuffix("%")?.toIntOrNull() ?: 100,
         container = RecordingFormat.parse(env("CAMERA_FFMPEG_CONTAINER")),

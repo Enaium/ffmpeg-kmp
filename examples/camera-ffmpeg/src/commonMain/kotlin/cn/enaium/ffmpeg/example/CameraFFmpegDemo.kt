@@ -14,6 +14,7 @@ import cn.enaium.camera.CameraResolution
 import cn.enaium.camera.I420Frame
 import cn.enaium.camera.cameraSystem
 import cn.enaium.ffmpeg.example.core.CameraSource
+import cn.enaium.ffmpeg.example.core.CodecMode
 import cn.enaium.ffmpeg.example.core.DemoOptions
 import cn.enaium.ffmpeg.example.core.DisplayFrame
 import cn.enaium.ffmpeg.example.core.ExtendedApiShowcase
@@ -161,6 +162,7 @@ object CameraFFmpegDemo {
     }
 
     private fun pipelineSettings(options: DemoOptions): PipelineSettings = PipelineSettings(
+        codecMode = options.codecMode,
         filter = options.filter,
         scalePercent = options.scalePercent,
         record = options.recording,
@@ -176,6 +178,7 @@ object CameraFFmpegDemo {
         val height: Int,
         val frameRate: Int,
         val bitrateKbps: Int,
+        val codecMode: CodecMode,
         val filter: FilterPreset,
         val scalePercent: Int,
         val container: RecordingFormat,
@@ -197,6 +200,7 @@ object CameraFFmpegDemo {
             options.height,
             options.frameRate,
             options.bitrateKbps,
+            options.codecMode,
             options.filter,
             options.scalePercent,
             options.container,
@@ -412,6 +416,10 @@ object CameraFFmpegDemo {
         }
         val sourceLabels: Array<String> = arrayOf("Camera", "Synthetic test pattern")
         val sourceIndex = IntArray(1) { if (initial.source == SourceKind.CAMERA) 0 else 1 }
+        val codecLabels: Array<String> = CodecMode.entries.map { it.label }.toTypedArray()
+        val codecIndex = IntArray(1) {
+            CodecMode.entries.indexOf(initial.codecMode).coerceAtLeast(0)
+        }
         val filterLabels: Array<String> = FilterPreset.entries.map { it.label }.toTypedArray()
         val filterIndex = IntArray(1) {
             FilterPreset.entries.indexOf(initial.filter).coerceAtLeast(0)
@@ -471,6 +479,12 @@ object CameraFFmpegDemo {
 
                     ImGui.separatorText("Pipeline")
                     ImGui.setNextItemWidth(200f * scale)
+                    if (ImGui.combo("Codec mode", ui.codecIndex, ui.codecLabels)) {
+                        val picked = CodecMode.entries.getOrNull(ui.codecIndex[0]) ?: CodecMode.HARDWARE
+                        settings.value = settings.value.copy(codecMode = picked)
+                    }
+
+                    ImGui.setNextItemWidth(200f * scale)
                     if (ImGui.combo("Filter", ui.filterIndex, ui.filterLabels)) {
                         val picked = FilterPreset.entries.getOrNull(ui.filterIndex[0]) ?: FilterPreset.NONE
                         settings.value = settings.value.copy(filter = picked)
@@ -512,7 +526,9 @@ object CameraFFmpegDemo {
                     ImGui.text("Decoded ${stats.decodedFrames}")
                     ImGui.text("${stats.averageFrameBytes} B/frame")
                     ImGui.text("${(stats.measuredFps * 10).toInt() / 10.0} fps")
-                    ImGui.textDisabled("${settings.value.filter.label} @ ${settings.value.scalePercent}%")
+                    ImGui.textDisabled(
+                        "${settings.value.codecMode.label} · ${settings.value.filter.label} @ ${settings.value.scalePercent}%",
+                    )
                     if (!error.isNullOrBlank()) {
                         ImGui.separator()
                         ImGui.textColored(ImVec4(1f, 0.35f, 0.35f, 1f), error)
@@ -642,6 +658,7 @@ object CameraFFmpegDemo {
                 val output = pipeline.process(
                     frame,
                     PipelineSettings(
+                        codecMode = session.codecMode,
                         filter = session.filter,
                         scalePercent = session.scalePercent,
                         record = recording.value,

@@ -9,6 +9,18 @@
 
 package cn.enaium.ffmpeg.example.core
 
+/** Hardware acceleration preference for encode/decode. */
+enum class CodecMode(val label: String) {
+    HARDWARE("Hardware"),
+    SOFTWARE("Software");
+
+    companion object {
+        fun parse(value: String?): CodecMode = entries.firstOrNull {
+            it.name.equals(value, ignoreCase = true) || it.label.equals(value, ignoreCase = true)
+        } ?: HARDWARE
+    }
+}
+
 /** Camera input or the deterministic test pattern. */
 enum class SourceKind {
     CAMERA,
@@ -45,7 +57,7 @@ enum class FilterPreset(
     }
 }
 
-/** Muxers exposed by the recording UI. All of them accept MPEG-4 Part 2. */
+/** Muxers exposed by the recording UI. All of them accept the pipeline's H.264/MPEG-4 video. */
 enum class RecordingFormat(
     val label: String,
     val muxer: String,
@@ -92,6 +104,7 @@ data class DemoOptions(
     val height: Int = 480,
     val frameRate: Int = 30,
     val bitrateKbps: Int = DEFAULT_BITRATE_KBPS,
+    val codecMode: CodecMode = CodecMode.HARDWARE,
     val filter: FilterPreset = FilterPreset.NONE,
     val scalePercent: Int = 100,
     val recording: Boolean = false,

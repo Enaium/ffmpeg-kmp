@@ -148,6 +148,8 @@ fun canBuildNativeTarget(targetName: String): Boolean = when {
             hasExecutable("aarch64-linux-gnu-gcc")
     hostOs.isLinux && targetName == "mingwX64" ->
         hasExecutable("x86_64-w64-mingw32-gcc")
+    hostOs.isMacOsX && targetName == "mingwX64" ->
+        hasExecutable("x86_64-w64-mingw32-gcc")
     hostOs.isWindows && targetName == "mingwX64" -> true
     targetName.startsWith("androidNative") && androidNdk != null && androidNdkHost != null -> true
     else -> false
@@ -388,6 +390,7 @@ val ffmpegTargets = buildList {
         add("--enable-indev=dshow")
         add("--disable-iconv")
         add("--disable-filter=gfxcapture")
+        add("--enable-mediafoundation")
         add("--enable-d3d11va")
         add("--enable-d3d12va")
         add("--enable-dxva2")
@@ -419,7 +422,7 @@ val ffmpegTargets = buildList {
             mingwArgs,
             mingwCmakeArgs,
             hostOs.isWindows ||
-                (hostOs.isLinux && hasExecutable("x86_64-w64-mingw32-gcc")),
+                ((hostOs.isLinux || hostOs.isMacOsX) && hasExecutable("x86_64-w64-mingw32-gcc")),
         ),
     )
 
